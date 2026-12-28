@@ -1,11 +1,34 @@
 // @FILE [tag: table, print, output] [description: Generate output from tables in different formats] [type: source] [name: gd_table_io.cpp]
 
 #include <numeric>
+#include <stdexcept>
 
 #include "gd_parse.h"
 #include "gd_sql_value.h"
 
 #include "gd_table_io.h"
+
+/**
+ * @file gd_table_io.cpp
+ * @brief Read table data from CSV and generate CSV, JSON, CLI and SQL output.
+ *
+ * ### File navigation
+ * Search for a [jump: name] marker below to navigate to a section.
+ *
+ * - csv__  - CSV output with optional column headers, comma-separated values and
+ *            quoted strings; CSV input into tables or a vector of header names.
+ * - json__ - JSON row arrays or named objects, optional headers, selected rows,
+ *            custom text formatting and scientific notation.
+ * - cli__  - Fixed-width console grids with headers, dividers, alignment, optional
+ *            row numbers, width limits, multi-line cells and row/column selection.
+ *            Row selection is supported by the standard grid formatter; multi-line
+ *            and column-selection formatting use separate overloads.
+ * - raw__  - Plain console output with column headers and two-space-separated
+ *            values, without grid borders or fixed-width padding.
+ * - sql__  - SQL INSERT output for row ranges or selected rows, with optional
+ *            column names supplied through the "names" option.
+ */
+
 
 _GD_TABLE_BEGIN
 
@@ -87,6 +110,8 @@ std::pair<bool, std::string> to_table( const std::string_view& stringTableData, 
    return std::pair<bool, std::string>();
 }
 */
+
+// @API [tag: table, csv, output] [description: Convert table to csv format] [jump: csv__]
 
 /// convert table (both header and body) to json array
 void to_string(const dto::table& table, uint64_t uBegin, uint64_t uCount, const gd::argument::arguments& argumentsOption, const std::function<bool(const std::string_view&, std::string& stringNew)>& format_text_, std::string& stringOut, tag_io_header, tag_io_csv)
@@ -506,7 +531,7 @@ std::pair<bool, const char*> read_g(std::vector<std::string>& vectorHeader, cons
    return std::pair<bool, const char*>();
 }
 
-// std::pair< bool, std::string >
+// @API [tag: table, json, output] [description: Convert table to json format] [jump: json__]
 
 /**  -------------------------------------------------------------------------- to_string
  * @brief Convert table rows to JSON array format
@@ -919,23 +944,62 @@ void to_string_s(const TABLE& table, const gd::argument::arguments& argumentOpti
    stringOut.append( std::string_view{" |\n"});
 }
 
+// @API [tag: table, cli, output] [description: format table to make it look good printing to cli] [jump: cli__]
+
 /** ---------------------------------------------------------------------------
  * @brief print table with nicer format, sutable for console printing
  * @param table table to print
- * @param uBegin from what row in table to print
- * @param uCount last row to print
+ * @param uBegin first row to print, or first position in pvectorRow when supplied
+ * @param uCount number of rows to print, limited to the remaining selection when pvectorRow is supplied
  * @param vectorWidth max number of characters for each column in table, this needs to be prepared befor sending table to string
  * @param argumentOption options on how to pring
  * @param argumentOption.count max row count converted to string
  * @param argumentOption.nr if true value then print row numbers
  * @param argumentOption.max_column_width if set value then prite elipsis if size is above
  * @param argumentOption.verbose if true then try to fit as much as possible
+ * @param argumentOption.frame four characters defining horizontal line, intersection, vertical line, and corner
  * @param stringOut string getting generated string with database data
+ * @param pvectorRow optional zero-based table row indices, printed in supplied order including duplicates; empty means no data rows
+ * @throws std::out_of_range if uBegin exceeds the selection size or a printed row index is outside the table
+ * @throws std::invalid_argument if the supplied widths or row values do not match the table columns
 */
 template <typename TABLE>
-void to_string_s( const TABLE& table, uint64_t uBegin, uint64_t uCount, std::vector<unsigned> vectorWidth, const gd::argument::arguments& argumentOption, std::string& stringOut )
+void to_string_s( const TABLE& table, uint64_t uBegin, uint64_t uCount, std::vector<unsigned> vectorWidth, const gd::argument::arguments& argumentOption, std::string& stringOut, const std::vector<uint64_t>* pvectorRow = nullptr )
 {
    if( argumentOption.exists("count") == true ) { uCount = argumentOption["count"].as_uint64(); }  // set max count if argument for count is found
+
+   if( pvectorRow != nullptr )
+   {
+      // verify that the selection is valid, and limit uCount to the remaining selection
+      if( uBegin > pvectorRow->size() ) { throw std::out_of_range("Row selection start is outside the selection"); }
+      uCount = std::min( uCount, static_cast<uint64_t>( pvectorRow->size() ) - uBegin );
+   }
+   else
+   {
+      const uint64_t uRowCount = table.get_row_count();
+      if( uBegin > uRowCount ) { throw std::out_of_range("Row start is outside the table"); }
+      uCount = std::min( uCount, uRowCount - uBegin );
+   }
+
+   char piFrame[] = {'-', '+', '|', '+' };
+   constexpr int CHAR_LINE = 0;
+   constexpr int CHAR_PLUS = 1;
+   constexpr int CHAR_PIPE = 2;
+   constexpr int CHAR_CORNER = 3;
+
+   const char* piDraw = piFrame;
+
+   if( argumentOption["frame"].is_string() == true )
+   {
+      auto stringFrame = argumentOption["frame"].as_string_view();
+      if( stringFrame.length() >= 4 )
+      {
+         piFrame[CHAR_LINE] = stringFrame[0];
+         piFrame[CHAR_PLUS] = stringFrame[1];
+         piFrame[CHAR_PIPE] = stringFrame[2];
+         piFrame[CHAR_CORNER] = stringFrame[3];
+      }
+   }
 
    unsigned uMax = (unsigned)-1;                // max column width
    auto uEnd = uBegin + uCount;                 // last row to print to string
@@ -962,6 +1026,12 @@ void to_string_s( const TABLE& table, uint64_t uBegin, uint64_t uCount, std::vec
       vectorWidth.insert( vectorWidth.begin(), uLength);
    }
 
+   if( vectorWidth.empty() == true ) { return; }
+   if( vectorWidth.size() != table.get_column_count() + static_cast<size_t>(bNr) )
+   {
+      throw std::invalid_argument("Column width count does not match the table");
+   }
+
    // ## calculate total length needed for each row in characters
    unsigned uTotalLength = std::accumulate( std::begin(vectorWidth), std::end(vectorWidth), 0u );
    uTotalLength += 2 * (sizeof(" |") - 1);
@@ -970,16 +1040,17 @@ void to_string_s( const TABLE& table, uint64_t uBegin, uint64_t uCount, std::vec
 
    // ## Generate line divider
    // ### Create a line with total length
-   stringLineDivide += '+';
-   stringLineDivide.insert( stringLineDivide.end(), uTotalLength - 2, '-' );
-   stringLineDivide.append( std::string_view{"+\n"});
+   stringLineDivide += piDraw[CHAR_CORNER];
+   stringLineDivide.insert( stringLineDivide.end(), uTotalLength - 2, piDraw[CHAR_LINE] );
+   stringLineDivide += piDraw[CHAR_CORNER];
+   stringLineDivide += '\n';
 
    // ### Place markers for each column
    unsigned uOffset = 2;                                                       // start at position two beqause first characters on row is "+-"
    for( auto it : vectorWidth )
    {
       uOffset += (it + 1);                                                     // add width of the column
-      if( uOffset < stringLineDivide.length() ) stringLineDivide[uOffset] = '+';// set column marker `+` if not the last ending marker
+      if( uOffset < stringLineDivide.length() ) stringLineDivide[uOffset] = piDraw[CHAR_PLUS];// set column marker `+` if not the last ending marker
       uOffset += 2;                                                            // move offset to next column
    }
 
@@ -1049,9 +1120,16 @@ void to_string_s( const TABLE& table, uint64_t uBegin, uint64_t uCount, std::vec
    stringResult += stringHeader;
    stringResult += stringLineDivide;                                           // add divide line
 
-   for( auto uRow = uBegin; uRow < uEnd; uRow++ )
+   for( auto uIndex = uBegin; uIndex < uEnd; uIndex++ )
    {
-      stringResult += "| ";
+      auto uRow = pvectorRow != nullptr ? (*pvectorRow)[uIndex] : uIndex;
+      if( pvectorRow != nullptr && uRow >= table.get_row_count() )
+      {
+         throw std::out_of_range( "Selected row is outside the table" );
+      }
+
+      stringResult += piDraw[CHAR_PIPE];                                      // add leading pipe for the row
+      stringResult += ' ';
 
       vectorValue.clear();
       table.row_get_variant_view( uRow, vectorValue );
@@ -1059,11 +1137,19 @@ void to_string_s( const TABLE& table, uint64_t uBegin, uint64_t uCount, std::vec
       if( bNr == true ) vectorValue.insert( vectorValue.begin(), uRow );
 
       unsigned uColumn = 0;
-                                                                                                   assert( vectorValue.size() == vectorWidth.size());
+      if( vectorValue.size() != vectorWidth.size() )
+      {
+         throw std::invalid_argument("Row value count does not match the table widths");
+      }
       auto itWidth = std::begin( vectorWidth );
       for( auto it = std::begin( vectorValue ), itEnd = std::end( vectorValue ); it < itEnd; it++, itWidth++ )
       {
-         if( uColumn > 0 ) stringResult.append(std::string_view{" | "});                           // add ` | ` to separate columns
+         if( uColumn > 0 )
+         {
+            stringResult += ' ';
+            stringResult += piDraw[CHAR_PIPE];                                // add ` | ` to separate columns
+            stringResult += ' ';
+         }
          auto value_ = *it;
 
          if( value_.is_null() == true )
@@ -1100,7 +1186,9 @@ void to_string_s( const TABLE& table, uint64_t uBegin, uint64_t uCount, std::vec
          uColumn++;
       }
 
-      stringResult.append( std::string_view{" |\n"});
+      stringResult += ' ';
+      stringResult += piDraw[CHAR_PIPE];
+      stringResult += '\n';
    }
 
    stringResult += stringLineDivide;                                           // add divide line
@@ -1632,10 +1720,14 @@ void to_string( const dto::table& table, std::string& stringOut, const std::vect
    stringOut += stringColumns;
 }
 
+// @API [tag: table, cli, raw, output] [description: Convert table to plain console output without grid formatting] [jump: raw__]
 
 /// raw table to string conversion, used for CLI output
 template <typename TABLE>
-void to_string_s( const TABLE& table, uint64_t uBegin, uint64_t uCount, const gd::argument::arguments& argumentOption, std::string& stringOut )
+void to_string_s( const TABLE& table, uint64_t uBegin, uint64_t uCount,
+   const gd::argument::arguments& argumentOption,
+   const std::function<bool(unsigned uColumn, unsigned uType, const gd::variant_view&, std::string& stringNew)>& format_value_,
+   std::string& stringOut )
 {
    if( argumentOption.exists("count") == true ) { uCount = argumentOption["count"].as_uint64(); }  // set max count if argument for count is found
 
@@ -1676,6 +1768,7 @@ void to_string_s( const TABLE& table, uint64_t uBegin, uint64_t uCount, const gd
 
    stringResult += stringHeader;
 
+   // ## Iterate rows ........................................................
    for( auto uRow = uBegin; uRow < uEnd; uRow++ )
    {
       vectorValue.clear();
@@ -1685,26 +1778,31 @@ void to_string_s( const TABLE& table, uint64_t uBegin, uint64_t uCount, const gd
 
       unsigned uColumn = 0;
 
+      // ### Iterate values and add to string, split columns with text "  " ?
       for( auto it = std::begin( vectorValue ), itEnd = std::end( vectorValue ); it < itEnd; it++ )
       {
          if( uColumn > 0 ) stringResult.append(stringColumnDivide);            // split columns with text "  " ?
          auto value_ = *it;
 
-         if( value_.is_null() == true )
+         bool bFormatted = false;
+         if( format_value_ )
          {
-            stringValue = "";
-         }
-         else if( value_.is_string() == true )
-         {
-            const std::string_view text_ = value_.as_string_view();
-            stringValue += text_;
-         }
-         else
-         {
-            stringValue = value_.as_string();
+            unsigned uType = value_.type();
+            bFormatted = format_value_( uColumn, uType, value_, stringValue );
          }
 
-         if(stringValue.length() > uMax)
+         if( bFormatted == false )
+         {
+            if( value_.is_null() == true ) { stringValue = ""; }
+            else if( value_.is_string() == true )
+            {
+               const std::string_view text_ = value_.as_string_view();
+               stringValue += text_;
+            }
+            else { stringValue = value_.as_string(); }
+         }
+
+         if(stringValue.length() > uMax)                                       // check for max column width and shrink if above
          {
             stringValue = stringValue.substr( 0, uMax - 3 );
             stringValue += std::string_view{"..."};
@@ -1730,15 +1828,21 @@ void to_string(const dto::table& table, const gd::argument::arguments& argumentO
    to_string_s( table, argumentOption, stringOut, tag_io_header{});
 }
 
-void to_string(const dto::table& table, uint64_t uBegin, uint64_t uCount, std::vector<unsigned> vectorWidth, const gd::argument::arguments& argumentOption, std::string& stringOut, tag_io_cli)
+void to_string(const dto::table& table, uint64_t uBegin, uint64_t uCount, std::vector<unsigned> vectorWidth, const gd::argument::arguments& argumentOption, std::string& stringOut, tag_io_cli, const std::vector<uint64_t>* pvectorRow)
 {
-   to_string_s( table, uBegin, uCount, vectorWidth, argumentOption, stringOut );
+   to_string_s( table, uBegin, uCount, vectorWidth, argumentOption, stringOut, pvectorRow );
 }
 
-void to_string(const table& table, uint64_t uBegin, uint64_t uCount, std::vector<unsigned> vectorWidth, const gd::argument::arguments& argumentOption, std::string& stringOut, tag_io_cli)
+void to_string(const table& table, uint64_t uBegin, uint64_t uCount, std::vector<unsigned> vectorWidth, const gd::argument::arguments& argumentOption, std::string& stringOut, tag_io_cli, const std::vector<uint64_t>* pvectorRow)
 {
-   to_string_s( table, uBegin, uCount, vectorWidth, argumentOption, stringOut );
+   to_string_s( table, uBegin, uCount, vectorWidth, argumentOption, stringOut, pvectorRow );
 }
+
+void to_string(const arguments::table& table, uint64_t uBegin, uint64_t uCount, std::vector<unsigned> vectorWidth, const gd::argument::arguments& argumentOption, std::string& stringOut, tag_io_cli, const std::vector<uint64_t>* pvectorRow)
+{
+   to_string_s(table, uBegin, uCount, vectorWidth, argumentOption, stringOut, pvectorRow);
+}
+
 
 void to_string(const dto::table& table, uint64_t uBegin, uint64_t uCount, std::vector<unsigned> vectorWidth, const std::vector<unsigned>& vectorcolumn, const gd::argument::arguments& argumentOption, std::string& stringOut, tag_io_cli)
 {
@@ -1752,7 +1856,15 @@ void to_string(const table& table, uint64_t uBegin, uint64_t uCount, std::vector
 
 void to_string(const dto::table& table, uint64_t uBegin, uint64_t uCount, const gd::argument::arguments& argumentOption, std::string& stringOut, tag_io_raw)
 {
-   to_string_s( table, uBegin, uCount, argumentOption, stringOut );
+   to_string_s( table, uBegin, uCount, argumentOption, nullptr, stringOut );
+}
+
+void to_string(const dto::table& table, uint64_t uBegin, uint64_t uCount,
+   const gd::argument::arguments& argumentOption,
+   const std::function<bool(unsigned uColumn, unsigned uType, const gd::variant_view&, std::string& stringNew)>& format_value_,
+   std::string& stringOut, tag_io_raw)
+{
+   to_string_s( table, uBegin, uCount, argumentOption, format_value_, stringOut );
 }
 
 void to_string(const dto::table& table, uint64_t uBegin, uint64_t uCount, std::vector<unsigned> vectorWidth, const gd::argument::arguments& argumentOption, std::string& stringOut, tag_io_cli, tag_text)
@@ -1789,6 +1901,8 @@ namespace {
    }
 
 }
+
+// @API [tag: table, sql, output] [description: convert table to sql expressions] [jump: sql__]
 
 /** ---------------------------------------------------------------------------
  * @brief Generate SQL INSERT statements for table data

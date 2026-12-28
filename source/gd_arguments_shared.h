@@ -4,7 +4,7 @@
  * @file gd_arguments_shared.h
  *
  * @brief Pack primitive and common derived values into a byte buffer for efficient storage and access with focus on performance. Like key-value pairs in one single buffer.
- * 
+ *
  * Sections — double-click a marker, then Ctrl+F3 / F3 to jump.
  *
  *   append__                    append, append_argument, append_if, append_object
@@ -12,7 +12,7 @@
  *   construct_arguments__       construction methods for creating arguments instances
  *   members__                   member variables of the arguments class
  *
- * 
+ *
  *
  | Area                | Methods (Examples)                                                                 | Description                                                                                   |
  |---------------------|------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------|
@@ -138,7 +138,7 @@ concept concept_arguments_shared_is_pair_view = requires {
 // ================================================================================================
 
 
-/**
+/** ---------------------------------------------------------------------------
  * \brief arguments in shared namespace focus on performance and arguments holds a reference counter
  *
  * If you need to store a lot of arguments objects or need store large amount of data then
@@ -183,8 +183,8 @@ void print( const gd::argument::shared::arguments& arguments_ )
 
  \code
  \endcode
- */
-class arguments
+@CLASS [tag: arguments] [pattern: container] [summary: packs key values in single buffer, key are not required] [name: arguments] */
+class arguments // @AI [tag: arguments, dictionary] [llm: core]
 {
 public:
    typedef uint8_t            value_type;
@@ -199,9 +199,9 @@ public:
    typedef uint8_t            argument_type;
 
    using tag_view          = gd::types::tag_view;                              // used when working with view objects (not owning its data)
-   using tag_argument      = gd::types::tag_argument;                          // argument related operatiions
+   using tag_argument      = gd::types::tag_argument;                          // argument related operations
    using tag_name          = gd::types::tag_name;                              // there is some name related logic involved
-   using tag_description   = gd::types::tag_description;                       // tag dispatcher where description is usefull
+   using tag_description   = gd::types::tag_description;                       // tag dispatcher where description is useful
    using tag_borrow        = gd::types::tag_borrow;                            // tag dispatcher to borrow memory from external container
    struct tag_no_initializer_list {};                                          // do not select initializer_list versions
    struct tag_internal {};                                                     // tag dispatcher for internal use
@@ -408,6 +408,8 @@ public:
 #endif
       argument(const wchar_t* pwsz) : m_eType( enumType(arguments::eTypeWString) ) { m_unionValue.pwsz = pwsz; }
       argument(const std::string& s) : m_eType( enumType(arguments::eTypeString) ) { m_unionValue.pbsz = s.c_str(); }
+      /// @brief Construct a string argument from a non-owning string view.
+      argument(std::string_view s) : m_eType( enumType(arguments::eTypeString) ) { m_unionValue.pbsz = s.data(); }
       argument(arguments::enumCType eType, const char* pbsz) : m_eType(enumType(eType)) { m_unionValue.pbsz = pbsz; }
       argument(arguments::enumCType eType, const wchar_t* pwsz) : m_eType(enumType(eType)) { m_unionValue.pwsz = pwsz; }
       argument(arguments::enumType eType, const char* pbsz) : m_eType(eType) { m_unionValue.pbsz = pbsz; }
@@ -606,7 +608,7 @@ public:
       const DERIVED& derived() const { return static_cast<const DERIVED&>(*this); }
 
       // ## Forward all methods found in argument class
-   
+
       operator bool() const { return derived().get_argument().operator bool(); }
       operator int8_t() const { return derived().get_argument().operator int8_t(); }
       operator uint8_t() const { return derived().get_argument().operator uint8_t(); }
@@ -623,10 +625,10 @@ public:
       operator std::string() const { return derived().get_argument().operator std::string(); }
       operator std::wstring() const { return derived().get_argument().operator std::wstring(); }
       operator void*() const { return derived().get_argument().operator void*(); }
-   
+
       operator variant() const { return derived().get_argument().operator variant(); }
       operator variant_view() const { return derived().get_argument().operator variant_view(); }
-   
+
       // Stream operators
       const argument_forwarder& operator>>(bool& v) const { derived().get_argument() >> v; return *this; }
       const argument_forwarder& operator>>(int32_t& v) const { derived().get_argument() >> v; return *this; }
@@ -634,10 +636,10 @@ public:
       const argument_forwarder& operator>>(uint32_t& v) const { derived().get_argument() >> v; return *this; }
       const argument_forwarder& operator>>(uint64_t& v) const { derived().get_argument() >> v; return *this; }
       const argument_forwarder& operator>>(std::string& v) const { derived().get_argument() >> v; return *this; }
-   
+
       // Negation operator
-      bool operator!() const { return derived().get_argument().operator!(); }   
-   
+      bool operator!() const { return derived().get_argument().operator!(); }
+
       // Forward all const methods that don't modify state
       bool is_null() const { return derived().get_argument().is_null(); }
       bool is_bool() const { return derived().get_argument().is_bool(); }
@@ -657,7 +659,7 @@ public:
       bool is_decimal() const { return derived().get_argument().is_decimal(); }
       bool is_integer() const { return derived().get_argument().is_integer(); }
       bool empty() const { return derived().get_argument().empty(); }
-   
+
       bool as_bool() const { return derived().get_argument().as_bool(); }
       unsigned int as_uint() const { return derived().get_argument().as_uint(); }
       int as_int() const { return derived().get_argument().as_int(); }
@@ -685,18 +687,18 @@ public:
 
       template<typename TYPE>
       TYPE* get_pointer() const { return derived().get_argument().template get_pointer<TYPE>(); }
-   
+
       std::string to_string() const { return derived().get_argument().to_string(); }
       std::string to_utf8() const { return derived().get_argument().to_ut8(); }
-   
+
       unsigned int length() const { return derived().get_argument().length(); }
       arguments::enumType type() const { return derived().get_argument().type(); }
       arguments::enumCType type_number() const { return derived().get_argument().type_number(); }
       unsigned int ctype() const { return derived().get_argument().ctype(); }
-   
+
       template<typename TYPE>
       TYPE get() const { return derived().get_argument().template get<TYPE>(); }
-   
+
       // Comparison operators
       bool operator==(const argument& o) const { return derived().get_argument() == o; }
       bool operator==(const gd::variant_view& v) const { return derived().get_argument() == v; }
@@ -712,8 +714,8 @@ public:
 
    /** =======================================================================
     * @brief proxy for argument access, simplifying read and write access
-    * 
-    * A proxy object for accessing and modifying an argument within an arguments 
+    *
+    * A proxy object for accessing and modifying an argument within an arguments
     * collection, supporting implicit conversion, assignment, and type-safe retrieval.
     */
    struct argument_proxy : public argument_forwarder<argument_proxy>
@@ -721,18 +723,39 @@ public:
       // Constructor is inline and cheap
       argument_proxy(arguments* parguments, arguments::pointer position_, std::string_view stringName = "")
          : m_parguments(parguments), m_pPosition(position_), m_stringName(stringName) {}
-   
+
       // Implicit conversion to argument for reading (zero allocation)
       operator argument() const {
          if(m_pPosition) { return arguments::get_argument_s(m_pPosition); }
          return argument();  // null argument
       }
-   
+
       // Assignment operator - only pays cost when actually assigning
+      argument_proxy& operator=(const argument_proxy& value_) {
+         return operator=(value_.get_argument());
+      }
+
+      argument_proxy& operator=(argument value_) {
+         if(m_pPosition) { m_parguments->set(m_pPosition, value_.as_variant_view()); }
+         else if( m_stringName.empty() == false) { m_parguments->append_argument(m_stringName, value_); }
+         return *this;
+      }
+
+      argument_proxy& operator=(gd::variant_view value_) {
+         if(m_pPosition) { m_parguments->set(m_pPosition, value_); }
+         else if( m_stringName.empty() == false) { m_parguments->append_argument(m_stringName, value_); }
+         return *this;
+      }
+
+      argument_proxy& operator=(gd::variant value_) {
+         gd::variant_view variantValue(value_);
+         return operator=(variantValue);
+      }
+
       template<typename T>
       argument_proxy& operator=(T&& value_) {
-         if(m_pPosition) { m_parguments->set(m_pPosition, gd::variant_view(std::forward<T>(value_))); } // Update existing - find is already done
-         else if( m_stringName.empty() == false) { m_parguments->append(m_stringName, std::forward<T>(value_)); } // Append new - only happens on first assignment
+         if(m_pPosition) { m_parguments->set(m_pPosition, argument(std::forward<T>(value_))); } // Update existing - find is already done
+         else if( m_stringName.empty() == false) { m_parguments->append_argument(m_stringName, argument(std::forward<T>(value_))); } // Append new - only happens on first assignment
          return *this;
       }
 
@@ -741,17 +764,17 @@ public:
          if(m_pPosition) { return arguments::get_argument_s(m_pPosition); }
          return argument();
       }
-   
+
       // Forward common operations
       bool is_null() const { return !m_pPosition || argument(*this).is_null(); }
-   
+
       template<typename TYPE>
       TYPE get() const { return argument(*this).template get<TYPE>(); }
 
       bool empty() const { return m_pPosition == nullptr || argument( *this ).empty(); }
-   
+
       arguments* m_parguments; ///< pointer to owning arguments object
-      arguments::pointer m_pPosition; ///< Position for value 
+      arguments::pointer m_pPosition; ///< Position for value
       std::string_view m_stringName;  ///< Only used if pPosition is null
    };
 
@@ -1012,13 +1035,13 @@ protected:
 
    template<typename RANGE>
    void common_construct_range( RANGE&& range_ ) {                            // std::pair<std::string_view, gd::variant>
-      zero(); 
+      zero();
       for(const auto& it : range_) { append_argument(it); }
    }
 
    template<typename RANGE>
    void common_construct_range( RANGE&& range_, tag_view view_ ) {            // std::pair<std::string_view, gd::variant_view>
-      zero(); 
+      zero();
       for(const auto& it : range_) { append_argument(it, view_); }
    }
 
@@ -1031,7 +1054,7 @@ public:
 
 // ## @API [tag: operator] [description: arguments operators]
 public:
-   // Non-const versions return proxy for read/write access 
+   // Non-const versions return proxy for read/write access
    argument_proxy operator[](unsigned uIndex) { pointer pPosition = find(uIndex); return argument_proxy(this, pPosition); }
    argument_proxy operator[](std::string_view stringName) {  pointer pPosition = find(stringName); return argument_proxy(this, pPosition, stringName); }
 
@@ -1103,6 +1126,12 @@ public:
    arguments& append(uint16_t v) { return append(eTypeNumberUInt16, (const_pointer)&v, sizeof(uint16_t)); }
    arguments& append(int32_t v) { return append(eTypeNumberInt32, (const_pointer)&v, sizeof(int32_t)); }
    arguments& append(uint32_t v) { return append(eTypeNumberUInt32, (const_pointer)&v, sizeof(uint32_t)); }
+   /// @brief Append a long value, converting to int32_t or int64_t based on size.
+   template<typename VALUE> requires std::is_same_v<std::remove_cv_t<VALUE>, long> && (!std::is_same_v<long, int32_t>) && (!std::is_same_v<long, int64_t>)
+   arguments& append(VALUE v) { return sizeof(long) == sizeof(int32_t) ? append(static_cast<int32_t>(v)) : append(static_cast<int64_t>(v)); }
+   /// @brief Append an unsigned long value, converting to uint32_t or uint64_t based on size.
+   template<typename VALUE> requires std::is_same_v<std::remove_cv_t<VALUE>, unsigned long> && (!std::is_same_v<unsigned long, uint32_t>) && (!std::is_same_v<unsigned long, uint64_t>)
+   arguments& append(VALUE v) { return sizeof(unsigned long) == sizeof(uint32_t) ? append(static_cast<uint32_t>(v)) : append(static_cast<uint64_t>(v)); }
    arguments& append(int64_t v) { return append(eTypeNumberInt64, (const_pointer)&v, sizeof(int64_t)); }
    arguments& append(uint64_t v) { return append(eTypeNumberUInt64, (const_pointer)&v, sizeof(uint64_t)); }
    arguments& append(const std::string_view& v) { return append((eTypeNumberString | eValueLength), (const_pointer)v.data(), (unsigned int)v.length()); }
@@ -1131,6 +1160,12 @@ public:
    arguments& append(const std::string_view& stringName, uint16_t v) { return append(stringName, eTypeNumberUInt16, (const_pointer)&v, sizeof(uint16_t)); }
    arguments& append(const std::string_view& stringName, int32_t v) { return append(stringName, eTypeNumberInt32, (const_pointer)&v, sizeof(int32_t)); }
    arguments& append(const std::string_view& stringName, uint32_t v) { return append(stringName, eTypeNumberUInt32, (const_pointer)&v, sizeof(uint32_t)); }
+   /// @brief Append a long value, converting to int32_t or int64_t based on size.
+   template<typename VALUE> requires std::is_same_v<std::remove_cv_t<VALUE>, long> && (!std::is_same_v<long, int32_t>) && (!std::is_same_v<long, int64_t>)
+   arguments& append(const std::string_view& stringName, VALUE v) { return sizeof(long) == sizeof(int32_t) ? append(stringName, static_cast<int32_t>(v)) : append(stringName, static_cast<int64_t>(v)); }
+   /// @brief Append an unsigned long value, converting to uint32_t or uint64_t based on size.
+   template<typename VALUE> requires std::is_same_v<std::remove_cv_t<VALUE>, unsigned long> && (!std::is_same_v<unsigned long, uint32_t>) && (!std::is_same_v<unsigned long, uint64_t>)
+   arguments& append(const std::string_view& stringName, VALUE v) { return sizeof(unsigned long) == sizeof(uint32_t) ? append(stringName, static_cast<uint32_t>(v)) : append(stringName, static_cast<uint64_t>(v)); }
    arguments& append(const std::string_view& stringName, int64_t v) { return append(stringName, eTypeNumberInt64, (const_pointer)&v, sizeof(int64_t)); }
    arguments& append(const std::string_view& stringName, uint64_t v) { return append(stringName, eTypeNumberUInt64, (const_pointer)&v, sizeof(uint64_t)); }
    arguments& append(const std::string_view& stringName, float v) { return append(stringName, eTypeNumberFloat, (const_pointer)&v, sizeof(float)); }
@@ -1377,6 +1412,9 @@ public:
 
    /// find param value for name and start from position to search
    [[nodiscard]] argument find_argument(const std::string_view& stringName, const_pointer pPosition) const;
+
+   [[nodiscard]] const_pointer find_value(gd::variant_view value_) const;
+   [[nodiscard]] const_pointer find_value(std::string_view stringName, gd::variant_view value_) const;
 
    [[nodiscard]] bool exists( const std::string_view& stringName ) const;
    [[nodiscard]] bool exists( const std::initializer_list<std::string_view>& listName ) const;
@@ -1728,7 +1766,7 @@ public:
 // @API [tag: buffer] [description: buffer related methods, used to access buffer data] [jump: buffer__]
 // ## Buffer methods
 public:
-   void buffer_delete() { assert( m_pbuffer != nullptr );  
+   void buffer_delete() { assert( m_pbuffer != nullptr );
       if( m_pbuffer != &m_buffer_s ) { m_pbuffer->release(); m_pbuffer = &m_buffer_s; }  }
    pointer buffer_data() { return m_pbuffer->data(); }
    const_pointer buffer_data() const { return m_pbuffer->data(); }
@@ -1760,6 +1798,46 @@ public:
 
 };
 
+/// Raw byte storage for arguments_local, declared before arguments_local's arguments base.
+template<std::size_t uCapacity>
+struct arguments_storage
+{
+   alignas(arguments::buffer) std::byte m_byteBuffer[sizeof(arguments::buffer) + uCapacity];
+};
+
+/** ===========================================================================
+ * @brief Shared arguments container that carries its initial buffer inside the object.
+ *
+ * The capacity is measured in argument payload bytes. The inline buffer stores its shared buffer
+ * header before the payload and is used without a heap allocation until its capacity is exceeded.
+ * The container then grows to owned heap storage. Since the initial buffer points into this object,
+ * copying or moving arguments_local is disabled.
+ *
+ * @tparam uCapacity Number of payload bytes available in the inline buffer.
+ *
+ * @par Example
+ * @code{.cpp}
+ * gd::argument::shared::arguments_local<256> argumentsLocal;
+ * argumentsLocal.append("name", 42);
+ * call_method(argumentsLocal); // takes gd::argument::shared::arguments&
+ * @endcode
+ *
+ * @CLASS [tag: arguments, buffer] [pattern: decorator] [summary: shared arguments with its own inline buffer] [name: arguments_local]
+ */
+template<std::size_t uCapacity>
+class arguments_local : private arguments_storage<uCapacity>, public arguments
+{
+   static_assert(uCapacity > 0 && sizeof(arguments::buffer) + uCapacity <= 0xFFFFFFFFu, "arguments buffer capacity must fit in unsigned int");
+public:
+   arguments_local()
+      : arguments(reinterpret_cast<arguments::pointer>(this->m_byteBuffer), static_cast<unsigned int>(sizeof(arguments::buffer) + uCapacity)) {}
+   arguments_local(const arguments_local&) = delete;
+   arguments_local& operator=(const arguments_local&) = delete;
+   arguments_local(arguments_local&&) = delete;
+   arguments_local& operator=(arguments_local&&) = delete;
+   ~arguments_local() = default;
+};
+
 // ## constructor -------------------------------------------------------------
 
 
@@ -1772,12 +1850,12 @@ inline arguments& arguments::operator+=( std::initializer_list<std::pair<std::st
 }
 
 /// >> operator to extract value into arg_view object
-inline arguments& arguments::operator>>( gd::arg_view& arg_ ) 
-{ 
-   if( exists(arg_.get_key()) == true ) { 
-      arg_.set_value( this->get_argument(arg_.get_key()).as_variant_view() ); 
+inline arguments& arguments::operator>>( gd::arg_view& arg_ )
+{
+   if( exists(arg_.get_key()) == true ) {
+      arg_.set_value( this->get_argument(arg_.get_key()).as_variant_view() );
    }
-   return *this; 
+   return *this;
 }
 
 

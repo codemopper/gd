@@ -1,3 +1,5 @@
+// @FILE [tag: arguments, pack] [pattern: buffer] [summary: Pack primitive and common derived values into a byte buffer for efficient storage and access] [type: source] [name: gd_arguments.cpp]
+
 /**
  * \file gd_arguments.cpp
  * 
@@ -11,7 +13,7 @@
  * - `0TAG0insert.arguments` - Insert operations
  * - `0TAG0merge.arguments` - Merge operations
  * - `0TAG0find.arguments` - Find operations
- * - `0TAG0print.arguments` - Find operations
+ * - `0TAG0print.arguments` - Print operations
  */
 
 
@@ -2074,6 +2076,42 @@ std::pair<arguments::argument, arguments::argument> arguments::find_pair(const s
    return pair_;
 }
 
+/** --------------------------------------------------------------------------- find_value
+ * @brief Finds the first value argument that equals the given value, skipping argument names.
+ * @param value_ The value to search for, compared against each non-name argument.
+ * @return A pointer to the first matching argument, or nullptr if no argument matches.
+ */
+arguments::const_pointer arguments::find_value(gd::variant_view value_) const
+{
+   for( auto pPosition = next(); pPosition != nullptr; pPosition = next(pPosition) )
+   {
+      if( arguments::is_name_s(pPosition) == false )
+      {
+         if( arguments::get_argument_s(pPosition).as_variant_view() == value_ ) return pPosition;
+      }
+   }
+   return nullptr;
+}
+
+/** --------------------------------------------------------------------------- find_value
+ * @brief Finds the first named argument whose name and value both match the given ones.
+ * @param stringName The name of the argument to search for.
+ * @param value_ The value the argument must have to match.
+ * @return A pointer to the first matching argument, or nullptr if no argument matches.
+ */
+arguments::const_pointer arguments::find_value(std::string_view stringName, gd::variant_view value_) const
+{
+   for( auto pPosition = next(); pPosition != nullptr; pPosition = next(pPosition) )
+   {
+      if( arguments::is_name_s(pPosition) == true )
+      {
+         if( arguments::get_name_s(pPosition) == stringName && arguments::get_argument_s(pPosition).as_variant_view() == value_) return pPosition;
+      }
+   }
+   return nullptr;
+}
+
+
 /*----------------------------------------------------------------------------- find_all */ /**
  * Find parameters for name, place them in vector and return
  * If there are multiple values with same name and you want to get all values for name
@@ -2364,7 +2402,7 @@ bool arguments::reserve(unsigned int uCount)
       unsigned char* pBuffer = new unsigned char[uCount];
 
       if( m_uLength > 0 ) memcpy(pBuffer, m_pBuffer, m_uLength);
-      if( is_owner() ) delete m_pBuffer;
+      if( is_owner() ) delete[] m_pBuffer;
 
       set_owner( true );
       m_pBuffer = pBuffer;
@@ -2451,7 +2489,7 @@ void arguments::remove_all(const std::string_view& stringName)
 arguments::pointer arguments::_reserve_no_copy(unsigned int uCount)
 {
    unsigned char* pBuffer = new unsigned char[uCount];
-   if( is_owner() == true ) delete m_pBuffer;
+   if( is_owner() == true ) delete[] m_pBuffer;
 
    m_uLength = 0;
    set_owner( true );
@@ -2545,7 +2583,7 @@ void arguments::shrink_to_fit()
       unsigned char* pBuffer = new unsigned char[m_uLength];                   // new buffer
       memcpy(pBuffer, m_pBuffer, m_uLength);                                   // copy data
 
-      if( is_owner() ) delete m_pBuffer;                                       // clear old buffer
+      if( is_owner() ) delete[] m_pBuffer;                                       // clear old buffer
 
       set_owner( true );
       m_pBuffer = pBuffer;

@@ -88,7 +88,7 @@ _GD_TABLE_BEGIN
 class table;
 namespace detail { class columns; class column; }
 
-/**
+/** --------------------------------------------------------------------------
  * \brief  Manage table data store as a big block
  *
  *
@@ -216,10 +216,9 @@ for( int i = 0; i < uRowCount; ++i ) // calculate using simd friendly code
 }
 @endcode
 
-
-
+ * @CLASS [tag: table] [pattern: container] [summary: Manage column buffer for table] [name: table_column_buffer]
  */
-class table_column_buffer
+class table_column_buffer // @AI [tag: table, dto] [llm: core] [summary: note that there is an alias "table" for this inside the namespace gd::table::dto]
 {
 public:
    /**
@@ -895,12 +894,11 @@ public:
    void row_clear() { m_uRowCount = 0; }
    ///@}
 
-    /// @name row_delete
-   /// deletes last row in table
-   ///@{
    /// Deletes last row in table (by decreasing the row count)
    void row_delete() { if(m_uRowCount > 0) m_uRowCount--; }
-   ///@}
+
+   /// Set max number of rows
+   void row_set_count( uint64_t uCount ) { if(m_uRowCount > uCount) m_uRowCount = uCount; }
 
    /// @name row_reserve_add
    /// reserve memory to store more rows in table

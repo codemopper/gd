@@ -1,4 +1,4 @@
-// @FILE [tag: arguments] [description: arguments that packs data without alignment, optimized for size to use less memory and may can store data on stack] [name: gd_arguments.h] [type: header]
+// @FILE [tag: arguments, dictionary] [description: arguments that packs data without alignment, optimized for size to use less memory and may can store data on stack] [name: gd_arguments.h] [type: header]
 
 /**
  * @file gd_arguments.h
@@ -99,6 +99,7 @@ for( auto it = args8.named_begin(); it != args8.named_end(); it++ )
 
 #pragma once
 #include <cassert>
+#include <cstddef>
 #include <cstring>
 #include <optional>
 #include <string>
@@ -162,7 +163,7 @@ struct iterator_named;
 // ====================================================================================== arguments
 // ================================================================================================
 
-/**
+/** --------------------------------------------------------------------------
  * \brief  arguments focus on memory size, to tricks to align and speed up memory access
  *
  * ## memory layout
@@ -189,8 +190,8 @@ void print( const gd::argument::arguments& arguments_ )
 
  \code
  \endcode
- */
-class arguments
+ @CLASS [tag: arguments, dictionary] [pattern: container] [summary: packs key values in single buffer, key are not required] */
+class arguments // @AI [tag: arguments, dictionary] [llm: core]
 {
 // ## typedefs -----------------------------------------------------------------
 public:
@@ -713,10 +714,31 @@ public:
       }
    
       // Assignment operator - only pays cost when actually assigning
+      argument_proxy& operator=(const argument_proxy& value_) {
+         return operator=(value_.get_argument());
+      }
+
+      argument_proxy& operator=(argument value_) {
+         if(m_pPosition) { m_parguments->set(m_pPosition, value_); }
+         else if( m_stringName.empty() == false) { m_parguments->append_argument(m_stringName, value_); }
+         return *this;
+      }
+
+      argument_proxy& operator=(gd::variant_view value_) {
+         if(m_pPosition) { m_parguments->set(m_pPosition, value_); }
+         else if( m_stringName.empty() == false) { m_parguments->append_argument(m_stringName, value_); }
+         return *this;
+      }
+
+      argument_proxy& operator=(gd::variant value_) {
+         gd::variant_view variantValue(value_);
+         return operator=(variantValue);
+      }
+
       template<typename TYPE>
       argument_proxy& operator=(TYPE&& value_) {
          if(m_pPosition) { m_parguments->set(m_pPosition, argument(std::forward<TYPE>(value_))); } // Update existing - find is already done
-         else if( m_stringName.empty() == false) { m_parguments->append(m_stringName, std::forward<TYPE>(value_)); } // Append new - only happens on first assignment
+         else if( m_stringName.empty() == false) { m_parguments->append_argument(m_stringName, argument(std::forward<TYPE>(value_))); } // Append new - only happens on first assignment
          return *this;
       }
 
@@ -1095,6 +1117,12 @@ public:
    arguments& append(uint16_t v) { return append(eTypeNumberUInt16, (const_pointer)&v, sizeof(uint16_t)); }
    arguments& append(int32_t v) { return append(eTypeNumberInt32, (const_pointer)&v, sizeof(int32_t)); }
    arguments& append(uint32_t v) { return append(eTypeNumberUInt32, (const_pointer)&v, sizeof(uint32_t)); }
+   /// @brief Append a long value, converting to int32_t or int64_t based on size.
+   template<typename VALUE> requires std::is_same_v<std::remove_cv_t<VALUE>, long> && (!std::is_same_v<long, int32_t>) && (!std::is_same_v<long, int64_t>)
+   arguments& append(VALUE v) { return sizeof(long) == sizeof(int32_t) ? append(static_cast<int32_t>(v)) : append(static_cast<int64_t>(v)); }
+   /// @brief Append an unsigned long value, converting to uint32_t or uint64_t based on size.
+   template<typename VALUE> requires std::is_same_v<std::remove_cv_t<VALUE>, unsigned long> && (!std::is_same_v<unsigned long, uint32_t>) && (!std::is_same_v<unsigned long, uint64_t>)
+   arguments& append(VALUE v) { return sizeof(unsigned long) == sizeof(uint32_t) ? append(static_cast<uint32_t>(v)) : append(static_cast<uint64_t>(v)); }
    arguments& append(int64_t v) { return append(eTypeNumberInt64, (const_pointer)&v, sizeof(int64_t)); }
    arguments& append(uint64_t v) { return append(eTypeNumberUInt64, (const_pointer)&v, sizeof(uint64_t)); }
    arguments& append(float v) { return append(eTypeNumberFloat, (const_pointer)&v, sizeof(float)); }
@@ -1124,6 +1152,12 @@ public:
    arguments& append(const std::string_view& stringName, uint16_t v) { return append(stringName, eTypeNumberUInt16, (const_pointer)&v, sizeof(uint16_t)); }
    arguments& append(const std::string_view& stringName, int32_t v) { return append(stringName, eTypeNumberInt32, (const_pointer)&v, sizeof(int32_t)); }
    arguments& append(const std::string_view& stringName, uint32_t v) { return append(stringName, eTypeNumberUInt32, (const_pointer)&v, sizeof(uint32_t)); }
+   /// @brief Append a long value, converting to int32_t or int64_t based on size.
+   template<typename VALUE> requires std::is_same_v<std::remove_cv_t<VALUE>, long> && (!std::is_same_v<long, int32_t>) && (!std::is_same_v<long, int64_t>)
+   arguments& append(const std::string_view& stringName, VALUE v) { return sizeof(long) == sizeof(int32_t) ? append(stringName, static_cast<int32_t>(v)) : append(stringName, static_cast<int64_t>(v)); }
+   /// @brief Append an unsigned long value, converting to uint32_t or uint64_t based on size.
+   template<typename VALUE> requires std::is_same_v<std::remove_cv_t<VALUE>, unsigned long> && (!std::is_same_v<unsigned long, uint32_t>) && (!std::is_same_v<unsigned long, uint64_t>)
+   arguments& append(const std::string_view& stringName, VALUE v) { return sizeof(unsigned long) == sizeof(uint32_t) ? append(stringName, static_cast<uint32_t>(v)) : append(stringName, static_cast<uint64_t>(v)); }
    arguments& append(const std::string_view& stringName, int64_t v) { return append(stringName, eTypeNumberInt64, (const_pointer)&v, sizeof(int64_t)); }
    arguments& append(const std::string_view& stringName, uint64_t v) { return append(stringName, eTypeNumberUInt64, (const_pointer)&v, sizeof(uint64_t)); }
    arguments& append(const std::string_view& stringName, float v) { return append(stringName, eTypeNumberFloat, (const_pointer)&v, sizeof(float)); }
@@ -1353,6 +1387,10 @@ public:
       if( pPosition ) return get_argument_s(pPosition);
       return argument();
    }
+
+   [[nodiscard]] const_pointer find_value(gd::variant_view value_) const;
+   [[nodiscard]] const_pointer find_value(std::string_view stringName, gd::variant_view value_) const;
+
 
    /// return argument object that can be used to edit value if found
    [[nodiscard]] argument_edit find_edit_argument(std::string_view stringName);
@@ -1755,6 +1793,43 @@ public:
 
    static size_type npos;
 
+};
+
+/// Raw byte storage for arguments_local, declared before arguments_local's arguments base.
+template<std::size_t uCapacity>
+struct arguments_storage
+{
+   std::byte m_byteBuffer[uCapacity];
+};
+
+/** ===========================================================================
+ * @brief arguments container that carries its initial buffer inside the object.
+ *
+ * The buffer is measured in bytes and is used without a heap allocation until its capacity is
+ * exceeded. The container then grows to owned heap storage, like arguments constructed with a
+ * caller-provided buffer. Since the object initially points into itself, it cannot be copied or moved.
+ *
+ * @par Example
+ * @code{.cpp}
+ * gd::argument::arguments_local<256> argumentsLocal;
+ * argumentsLocal.append("name", 42);
+ * call_method(argumentsLocal); // takes gd::argument::arguments&
+ * @endcode
+ *
+ * @CLASS [tag: arguments, buffer] [pattern: decorator] [summary: arguments with its own inline buffer] [name: arguments_local]
+ */
+template<std::size_t uCapacity>
+class arguments_local : private arguments_storage<uCapacity>, public arguments
+{
+   static_assert(uCapacity > 0 && uCapacity <= 0xFFFFFFFFu, "arguments buffer capacity must fit in unsigned int");
+public:
+   arguments_local()
+      : arguments(reinterpret_cast<arguments::pointer>(this->m_byteBuffer), static_cast<unsigned int>(uCapacity)) {}
+   arguments_local(const arguments_local&) = delete;
+   arguments_local& operator=(const arguments_local&) = delete;
+   arguments_local(arguments_local&&) = delete;
+   arguments_local& operator=(arguments_local&&) = delete;
+   ~arguments_local() = default;
 };
 
 /// Return value as specified template type

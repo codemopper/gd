@@ -3077,45 +3077,26 @@ int64_t table::find_variant_view( unsigned uColumn, uint64_t uStartRow, uint64_t
  * @return index to row if found, -1 if not found
 */
 int64_t table::find_variant_view( unsigned uColumn, bool bAscending, uint64_t uStartRow, uint64_t uCount, const gd::variant_view& variantviewFind ) const noexcept
-{
+{                                                                                                  assert( uColumn < get_column_count() ); assert( uStartRow + uCount <= get_row_count() );
    uint64_t uLow = uStartRow;
    uint64_t uHigh = uStartRow + uCount;
-   
 
-   if( bAscending == true )
+   while( uLow < uHigh )
    {
-      while( uHigh > uLow )
-      {
-         uint64_t uMid = (uLow + uHigh) / 2;
-         auto value_ = cell_get_variant_view( uMid, uColumn );
+      uint64_t uMid = uLow + ( uHigh - uLow ) / 2;
+      auto variantviewValue = cell_get_variant_view( uMid, uColumn );
 
-         if( value_ == variantviewFind ) return ( int64_t )uMid;
-         else if( value_ < variantviewFind )
-         {
-            uLow = uMid + 1;
-         }
-         else
-         {
-            uHigh = uMid - 1;
-         }
+      if( variantviewValue == variantviewFind ) return ( int64_t )uMid;
+
+      if( bAscending == true )
+      {
+         if( variantviewValue < variantviewFind ) uLow = uMid + 1;
+         else uHigh = uMid;
       }
-   }
-   else
-   {
-      while( uHigh > uLow )
+      else
       {
-         uint64_t uMid = (uLow + uHigh) / 2;
-         auto value_ = cell_get_variant_view( uMid, uColumn );
-
-         if( variantviewFind == value_ ) return ( int64_t )uMid;
-         else if( variantviewFind < value_ )
-         {
-            uLow = uMid + 1;
-         }
-         else
-         {
-            uHigh = uMid - 1;
-         }
+         if( variantviewFind < variantviewValue ) uLow = uMid + 1;
+         else uHigh = uMid;
       }
    }
 
@@ -3334,6 +3315,32 @@ int64_t table::find(uint64_t uStartRow, uint64_t uCount, const gd::argument::arg
    }
 
    return -1;
+}
+
+/** --------------------------------------------------------------------------- find_any_of_all
+ * @brief Finds rows whose value in the specified column matches any of the given strings.
+ * @param uColumn The column to search.
+ * @param uStartRow The first row to search.
+ * @param uCount The number of rows to search.
+ * @param vectorMatch The strings to match against.
+ * @return The indices of rows whose value in the specified column matches any string in vectorMatch.
+ */
+std::vector<uint64_t> table::find_any_of_all(unsigned uColumn, uint64_t uStartRow, uint64_t uCount, const std::span<std::string_view>& spanMatch) const
+{                                                                                                  assert(uColumn < get_column_count() ); assert((uStartRow + uCount) <= get_row_count());
+   std::vector<uint64_t> vectorResult;
+   for( uint64_t uRow = uStartRow, uEnd = uStartRow + uCount; uRow < uEnd; uRow++ )
+   {
+      auto variantviewValue = cell_get_variant_view(uRow, uColumn);
+      if( variantviewValue.is_string() == true )
+      {
+         auto stringValue = variantviewValue.as_string();
+         for( const auto& stringMatch : spanMatch )
+         {
+            if( stringValue == stringMatch ) { vectorResult.push_back(uRow); break; }
+         }
+      }
+   }
+   return vectorResult;
 }
 
 
@@ -4273,10 +4280,11 @@ void table::erase( uint64_t uFrom, uint64_t uCount )
       // ## erase arguments objects first
       if( is_rowarguments() == true )
       {
-         for( uint64_t u = uFrom; u < (uFrom + uCount); u++ )
+         for( uint64_t uRow = uFrom; uRow < (uFrom + uCount); uRow++ )
          {
-            gd::argument::shared::arguments** ppargumentsRow = (gd::argument::shared::arguments**)row_get_arguments_meta(u);
-            if( *ppargumentsRow != nullptr ) (*ppargumentsRow)->buffer_delete(); // release reference to arguments object
+            row_arguments_delete(uRow);
+            //gd::argument::shared::arguments** ppargumentsRow = (gd::argument::shared::arguments**)row_get_arguments_meta(u);
+            //if( *ppargumentsRow != nullptr ) (*ppargumentsRow)->buffer_delete(); // release reference to arguments object
          }
       }
 

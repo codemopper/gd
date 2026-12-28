@@ -93,6 +93,17 @@ public:
    template<typename TYPE>
    TYPE min( const std::string_view& stringName, uint64_t uBeginRow, uint64_t uCount ) const { return min<TYPE>( m_ptable->column_get_index( stringName ), uBeginRow, uCount ); }
 
+   // ## max operation - find maximum values
+
+   template<typename TYPE>
+   TYPE max( unsigned uColumn, uint64_t uBeginRow, uint64_t uCount ) const;
+   template<typename TYPE>
+   TYPE max( unsigned uColumn ) const { return max<TYPE>( uColumn, 0, m_ptable->get_row_count() ); }
+   template<typename TYPE>
+   TYPE max( const std::string_view& stringName ) const { return max<TYPE>( m_ptable->column_get_index( stringName ), 0, m_ptable->get_row_count() ); }
+   template<typename TYPE>
+   TYPE max( const std::string_view& stringName, uint64_t uBeginRow, uint64_t uCount ) const { return max<TYPE>( m_ptable->column_get_index( stringName ), uBeginRow, uCount ); }
+
 
    // ## max operation calculating size in bytes each value needs related to read it as text
 
@@ -104,6 +115,7 @@ public:
    void max( std::vector<unsigned>& vectorLength, uint64_t uBeginRow, uint64_t uCount, tag_length );
    void max( std::vector<unsigned>& vectorLength, tag_length ) { max( vectorLength, 0, m_ptable->get_row_count(), tag_length{} ); }
    void max( std::vector<unsigned>& vectorLength, uint64_t uBeginRow, uint64_t uCount, const std::vector<unsigned>& vectorColumn, tag_length );
+   void max(std::vector<unsigned>& vectorLength, const std::span<const uint64_t>& spanRow, tag_length);
 
    void max( std::vector<unsigned>& vectorLength, tag_length, tag_text) { max(vectorLength, 0, m_ptable->get_row_count(), tag_length{}, tag_text{}); }
    void max( std::vector<unsigned>& vectorLength, uint64_t uBeginRow, uint64_t uCount, tag_length, tag_text );
@@ -226,6 +238,15 @@ public:
 
 };
 
+template<typename TYPE, typename TABLE>
+TYPE max( const TABLE& t_, unsigned uColumn ) { return aggregate( &t_ ).template max<TYPE>( uColumn ); }
+template<typename TYPE, typename TABLE>
+TYPE max( const TABLE& t_, unsigned uColumn, uint64_t uBeginRow, uint64_t uCount ) { return aggregate( &t_ ).template max<TYPE>( uColumn, uBeginRow, uCount ); }
+template<typename TYPE, typename TABLE>
+TYPE max( const TABLE& t_, const std::string_view& stringName ) { return aggregate( &t_ ).template max<TYPE>( stringName ); }
+template<typename TYPE, typename TABLE>
+TYPE max( const TABLE& t_, const std::string_view& stringName, uint64_t uBeginRow, uint64_t uCount ) { return aggregate( &t_ ).template max<TYPE>( stringName, uBeginRow, uCount ); }
+
 template<typename TABLE>
 unsigned max( const TABLE& t_, unsigned uColumn, tag_length ) { return aggregate( &t_ ).max( uColumn, tag_length{}); }
 template<typename TABLE>
@@ -290,6 +311,54 @@ TYPE aggregate<TABLE>::min( unsigned uColumn, uint64_t uBeginRow, uint64_t uCoun
 }
 
 /** ---------------------------------------------------------------------------
+ * @brief Finds the maximum value in a column range.
+ * @tparam TYPE type to convert column values to before comparison.
+ * @param uColumn index of the column to inspect.
+ * @param uBeginRow first row to inspect.
+ * @param uCount number of rows to inspect.
+ * @return The maximum non-null value, or a default-constructed value if no value is available.
+ */
+template<typename TABLE>
+template<typename TYPE>
+TYPE aggregate<TABLE>::max( unsigned uColumn, uint64_t uBeginRow, uint64_t uCount ) const {        assert( m_ptable != nullptr );
+   uint64_t uEndRow = uBeginRow + uCount;
+   if( uEndRow > m_ptable->get_row_count() ) { uEndRow = m_ptable->get_row_count(); }
+
+   auto eType = gd::types::type_g<TYPE>( gd::types::tag_ask_compiler{});
+   auto uColumnType = m_ptable->column_get_ctype( uColumn );
+   bool bHasNull = m_ptable->is_null();
+   bool bInitialized = false;
+   TYPE max_{};
+
+   if( (( unsigned )eType & 0xff) == (uColumnType & 0xff) ) {
+      for( uint64_t uRow = uBeginRow; uRow < uEndRow; uRow++ ) {
+         if( bHasNull == true && m_ptable->cell_is_null( uRow, uColumn ) == true ) continue;
+         TYPE value = (TYPE)m_ptable->cell_get_variant_view( uRow, uColumn );
+         if( bInitialized == false || max_ < value ) {
+            max_ = value;
+            bInitialized = true;
+         }
+      }
+   }
+   else {
+      for( uint64_t uRow = uBeginRow; uRow < uEndRow; uRow++ ) {
+         if( bHasNull == true && m_ptable->cell_is_null( uRow, uColumn ) == true ) continue;
+         gd::variant variantConvertTo;
+         auto variantviewValue = m_ptable->cell_get_variant_view( uRow, uColumn );
+         bool bOk = variantviewValue.convert_to( eType, variantConvertTo );
+         if( bOk == true ) {
+            TYPE value = (TYPE)variantConvertTo;
+            if( bInitialized == false || max_ < value ) {
+               max_ = value;
+               bInitialized = true;
+            }
+         }
+      }
+   }
+   return max_;
+}
+
+/** ---------------------------------------------------------------------------
  * @brief count max number of ascii characters needed for column
  * @param uColumn index to column max number of ascii characters value needs
  * @param uBeginRow start row to check values on
@@ -350,6 +419,39 @@ void aggregate<TABLE>::max( std::vector<unsigned>& vectorLength, uint64_t uBegin
          unsigned uValueLength = m_ptable->cell_get_length( uRow, uColumn );
          unsigned uLength = vectorLength[uColumn];
          if( uLength < uValueLength ) vectorLength[uColumn] = uValueLength;
+      }
+   }
+}
+
+/** ---------------------------------------------------------------------------
+ * @brief Calculates the maximum text width for each column in a row range.
+ *
+ * For text columns, measures the longest line in each value; for other
+ * columns, uses the cell length. Null cells are ignored. The supplied lengths
+ * are only increased, so existing entries act as minimum widths.
+ *
+ * @param vectorLength Receives the maximum width for each column. If empty,
+ *                     it is resized to the table's column count.
+ * @param uBeginRow First row to inspect.
+ * @param uCount Maximum number of rows to inspect; the range is clipped to
+ *               the table's row count.
+ * @param tag_length Tag selecting length calculation.
+ * @param tag_text Tag selecting text-aware length calculation.
+ */
+template <typename TABLE>
+void aggregate<TABLE>::max(std::vector<unsigned>& vectorLength, const std::span<const uint64_t>& spanRow, tag_length) { assert( m_ptable != nullptr );
+   if (vectorLength.empty() == true) vectorLength.resize(m_ptable->get_column_count(), 0); // ensure vectorLength has enough space for all columns
+
+   bool bHasNull = m_ptable->is_null(); // get if table has null values
+   for( auto uRow : spanRow )
+   {                                                                                               assert( uRow < m_ptable->get_row_count() );
+      for(unsigned uColumn = 0; uColumn < m_ptable->get_column_count(); uColumn++)
+      {
+         if (bHasNull == true && m_ptable->cell_is_null(uRow, uColumn) == true) continue; // skip null values
+
+         unsigned uValueLength = m_ptable->cell_get_length(uRow, uColumn);
+         unsigned uLength = vectorLength[uColumn];
+         if( uLength < uValueLength) vectorLength[uColumn] = uValueLength;
       }
    }
 }
