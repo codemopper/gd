@@ -296,6 +296,8 @@ std::pair<bool, std::string> token::parse_s(const char* piszBegin, const char* p
 {
    const char* piszPosition = piszBegin;                                       // Current position
 
+   vectorToken.reserve(16);                                                    // rough guess, avoids smaller reallocations, but can be adjusted based on expected input size
+
    /// ## Loop through the string and parse the tokens
    while( piszPosition < piszEnd )
    {
@@ -356,7 +358,20 @@ std::pair<bool, std::string> token::parse_s(const char* piszBegin, const char* p
          uint32_t uTokenType = token::token_type_s( "OPERATOR" );
          if( uCharacterType & SPECIAL_CHAR_BIT )
          {
-            if( piszPosition[1] == '=' || piszPosition[1] == '&' || piszPosition[1] == '|' )       // Handle special operators that have two characters like >=, <=, == etc
+            const size_t uRemaining = static_cast<size_t>(piszEnd - piszPosition);
+            if(uRemaining >= 3 &&
+               ((piszPosition[0] == '<' && piszPosition[1] == '<' && piszPosition[2] == '=') ||
+                (piszPosition[0] == '>' && piszPosition[1] == '>' && piszPosition[2] == '=')))
+            {
+               vectorToken.emplace_back(token(uTokenType, std::string_view(piszPosition, 3)));
+               piszPosition += 3;
+               continue;
+            }
+
+            if(uRemaining >= 2 &&
+               (piszPosition[1] == '=' || piszPosition[1] == '&' || piszPosition[1] == '|' ||
+                (piszPosition[0] == '<' && piszPosition[1] == '<') ||
+                (piszPosition[0] == '>' && piszPosition[1] == '>')))
             {
                vectorToken.emplace_back(token(uTokenType, std::string_view(piszPosition, 2)));
                piszPosition += 2;
@@ -400,7 +415,7 @@ std::pair<bool, std::string> token::parse_s(const char* piszBegin, const char* p
          continue;
       }
 
-      if( uCharacterType & SPECIAL_CHAR_BIT )                                           // Special character
+      if( uCharacterType & SPECIAL_CHAR_BIT )                                  // Special character
       {
          uint32_t uTokenType = token::token_type_s( "SPECIAL_CHAR" );
          vectorToken.emplace_back( token( uTokenType, std::string_view( piszPosition, 1 ) ) );
@@ -409,7 +424,7 @@ std::pair<bool, std::string> token::parse_s(const char* piszBegin, const char* p
       }
 
 
-      if( uCharacterType & SEPARATOR_BIT )                                           // Special character
+      if( uCharacterType & SEPARATOR_BIT )                                     // Special character
       {
          uint32_t uTokenType = token::token_type_s( "SEPARATOR" );
          vectorToken.emplace_back( token( uTokenType, std::string_view( piszPosition, 1 ) ) );
@@ -517,24 +532,43 @@ std::pair<bool, std::string> token::parse_s(const char* piszBegin, const char* p
          continue;
       }
 
-      if( uCharacterType & OPERATOR_BIT )                                     // Operator
-      {
-         uint32_t uTokenType = token::token_type_s( "OPERATOR" );
-         if( uCharacterType & SPECIAL_CHAR_BIT )
-         {
-            if(piszPosition[0] == '=' )                                       // Handle = when parsing keyword and add it as ==
-            {
-               vectorToken.emplace_back(token(uTokenType, token::operator_s(eOperatorEqual)));
-               piszPosition++;
-               continue;
+		if( uCharacterType & OPERATOR_BIT )                                     // Operator
+		{
+			uint32_t uTokenType = token::token_type_s( "OPERATOR" );
+			if( uCharacterType & SPECIAL_CHAR_BIT )
+			{
+				const size_t uRemaining = static_cast<size_t>(piszEnd - piszPosition);
+				if(uRemaining >= 3 &&
+					((piszPosition[0] == '<' && piszPosition[1] == '<' && piszPosition[2] == '=') ||
+					 (piszPosition[0] == '>' && piszPosition[1] == '>' && piszPosition[2] == '=')))
+				{
+					vectorToken.emplace_back(token(uTokenType, std::string_view(piszPosition, 3)));
+					piszPosition += 3;
+					continue;
 				}
-            else if( (piszPosition[0] == '<' || piszPosition[0] == '>') && piszPosition[1] == '=' ) // Handle special operators that have two characters like >=, <=
-            {
-               vectorToken.emplace_back(token(uTokenType, std::string_view(piszPosition, 2)));
-               piszPosition += 2;
-               continue;
-            }
-            else if( piszPosition[0] == '-' )                                 // special case to handle negate
+
+				if(uRemaining >= 2 &&
+					((piszPosition[0] == '<' && piszPosition[1] == '<') ||
+					 (piszPosition[0] == '>' && piszPosition[1] == '>')))
+				{
+					vectorToken.emplace_back(token(uTokenType, std::string_view(piszPosition, 2)));
+					piszPosition += 2;
+					continue;
+				}
+
+				if(piszPosition[0] == '=' )                                       // Handle = when parsing keyword and add it as ==
+				{
+					vectorToken.emplace_back(token(uTokenType, token::operator_s(eOperatorEqual)));
+					piszPosition++;
+					continue;
+				}
+				else if( uRemaining >= 2 && (piszPosition[0] == '<' || piszPosition[0] == '>') && piszPosition[1] == '=' )
+				{
+					vectorToken.emplace_back(token(uTokenType, std::string_view(piszPosition, 2)));
+					piszPosition += 2;
+					continue;
+				}
+				else if( piszPosition[0] == '-' )                                 // special case to handle negate
             {
                auto type_ = vectorToken.empty() == false ? vectorToken.back().get_token_type() : token::token_type_s("OPERATOR");
                if( type_ == token::token_type_s("OPERATOR") )                 // Was previous token an operator
@@ -1015,9 +1049,10 @@ std::pair<bool, std::string> token::compile_s(const std::vector<token>& vectorIn
 
       case token_type_s("VARIABLE"):
       {
-         // ## Special handling for variables followed by = operator to treat as assignment rather than comparison
+         // ## Special handling for variables followed by an assignment operator
          auto itPeek = itToken + 1;
-         if( itPeek != vectorIn.end() && itPeek->get_token_type() == token_type_s("OPERATOR") && itPeek->get_name() == "="  )
+         if( itPeek != vectorIn.end() && itPeek->get_token_type() == token_type_s("OPERATOR") &&
+             is_assign_operator_g( itPeek->get_name() ) == true )
          {
             auto tokenAssign = *itToken;
             tokenAssign.set_assign();
@@ -1175,9 +1210,10 @@ std::pair<bool, std::string> token::compile_s(const std::vector<token>& vectorIn
       break;
       case token_type_s("VARIABLE"):
       {
-         // ## Special handling for variables followed by = operator to treat as assignment rather than comparison
+         // ## Special handling for variables followed by an assignment operator
          auto itPeek = itToken + 1;
-         if( itPeek != vectorIn.end() && itPeek->get_token_type() == token_type_s("OPERATOR") && itPeek->get_name() == "=" )
+         if( itPeek != vectorIn.end() && itPeek->get_token_type() == token_type_s("OPERATOR") &&
+             is_assign_operator_g( itPeek->get_name() ) == true )
          {
             auto tokenAssign = *itToken;
             tokenAssign.set_assign();
@@ -1349,7 +1385,8 @@ std::pair<bool, std::string> token::compile_with_precedence_s( const std::vector
       case token_type_s("VARIABLE"):
       {
          auto itPeek = itToken + 1;
-         if( itPeek != vectorIn.end() && itPeek->get_token_type() == token_type_s("OPERATOR") && itPeek->get_name() == "=" )
+         if( itPeek != vectorIn.end() && itPeek->get_token_type() == token_type_s("OPERATOR") &&
+             is_assign_operator_g( itPeek->get_name() ) == true )
          {
             auto tokenAssign = *itToken;
             tokenAssign.set_assign();
@@ -1496,15 +1533,18 @@ value evaluate_operator_g(const std::string_view& stringOperator, value& valueLe
       if(stringOperator.size() > 1 && stringOperator[1] == '=') { return not_equal(valueLeft, valueRight, pruntime); }
       break;
 
-   case '<': 
-      // Check for "<=" or just "<"
-      if(stringOperator.size() > 1 && stringOperator[1] == '=') { return less_equal(valueLeft, valueRight, pruntime); } 
-      else { return less(valueLeft, valueRight, pruntime); }
+   case '<':
+      if(stringOperator.size() > 1 && stringOperator[1] == '<') { return left_shift(valueLeft, valueRight, pruntime); }
+      if(stringOperator.size() > 1 && stringOperator[1] == '=') { return less_equal(valueLeft, valueRight, pruntime); }
+      return less(valueLeft, valueRight, pruntime);
 
-   case '>': 
-      // Check for ">=" or just ">"
-      if(stringOperator.size() > 1 && stringOperator[1] == '=') { return greater_equal(valueLeft, valueRight, pruntime); } 
-      else { return greater(valueLeft, valueRight, pruntime); }
+   case '>':
+      if(stringOperator.size() > 1 && stringOperator[1] == '>') { return right_shift(valueLeft, valueRight, pruntime); }
+      if(stringOperator.size() > 1 && stringOperator[1] == '=') { return greater_equal(valueLeft, valueRight, pruntime); }
+      return greater(valueLeft, valueRight, pruntime);
+
+   case '^':
+      return bitwise_xor(valueLeft, valueRight, pruntime);
 
    case '&':
       // Check for "&&" or just "&"
@@ -1528,7 +1568,8 @@ value evaluate_operator_g(const std::string_view& stringOperator, value& valueLe
  * @brief Calculates the result of an expression from postfix tokens using runtime context
  * 
  * Evaluates a postfix expression by processing tokens sequentially:
- * - For operators: pops two values from stack, applies operator, pushes result
+ * - For binary operators: pops two values from stack, applies operator, pushes result
+ * - For assignment: pops one value and stores it in the separately tracked destination
  * - For values: pushes token value to stack
  * - For variables: looks up value in runtime context and pushes to stack
  * - For functions: pops arguments, dispatches to registered method, pushes result
@@ -1543,6 +1584,7 @@ value evaluate_operator_g(const std::string_view& stringOperator, value& valueLe
  * @param runtime_ Runtime context for variable resolution
  * @return Pair of success flag and error message (if any)
  */
+/*
 std::pair<bool, std::string> token::calculate_s(const std::vector<token>& vectorToken, vector_local<value, 8>* pvectorReturn, runtime& runtime_ )
 {
    std::pair<bool, std::string> result_ = { true, "" }; // default result
@@ -1556,16 +1598,12 @@ std::pair<bool, std::string> token::calculate_s(const std::vector<token>& vector
       switch( token_.get_token_type() )
       {
       case token::token_type_s("OPERATOR"):
-         {
-            if( stackValue.size() < 1 )                                       // need at least one value on stack for binary operator
-            {
-               return { false, "[calculate_s] - Not enough values on stack for operator: " + std::string(token_.get_name()) };
-            }
-
+      {
             auto stringOerator = token_.get_name();                            // get operator character
 
             if( stringOerator == "=" )                                         // special case for assignment
-            {                                                                                      assert( stackValue.empty() == false );
+            {
+               if(stackValue.empty()) { return { false, "[calculate_s] - Not enough values on stack for assignment operator" }; }
                value value_ = stackValue.top();                                // get stack value, make sure that there are at last one value
                stackValue.pop();                                               // pop it
                if( stringAssignVariable.empty() == false )
@@ -1578,6 +1616,11 @@ std::pair<bool, std::string> token::calculate_s(const std::vector<token>& vector
                   return { false, "[calculate_s] - No variable name for assignment" };
                }
                continue;                                                       // continue to next token
+            }
+
+            if( stackValue.size() < 2 )
+            {
+               return { false, "[calculate_s] - Not enough values on stack for operator: " + std::string(token_.get_name()) };
             }
 
             value valueRight = stackValue.top();                               // get right value
@@ -1598,6 +1641,12 @@ std::pair<bool, std::string> token::calculate_s(const std::vector<token>& vector
             auto stringVariable = token_.get_name();
 
             if( token_.is_assign() ) { stringAssignVariable.assign( stringVariable ); } // if this variable is marked for assignment, prepare it for assignment and push empty value to stack, the actual value will be assigned when we process assign operator
+            else if( token_.is_indexed() == true )
+            {
+               auto uIndex = token_.get_index();
+               auto value_ = runtime_.get_variable(uIndex);
+               stackValue.push(value(value_));
+            }
             else
             {
                int iIndex = runtime_.find_variable(stringVariable);
@@ -1605,6 +1654,7 @@ std::pair<bool, std::string> token::calculate_s(const std::vector<token>& vector
                {
                   auto value_ = runtime_.get_variable(iIndex);
                   stackValue.push(value( value_ ));
+                  token_.set_variable_index(iIndex);
                }
                else
                {
@@ -1751,6 +1801,7 @@ std::pair<bool, std::string> token::calculate_s(const std::vector<token>& vector
 
    return { true, "" };
 }
+*/
 
 /** -----------------------------------------------------------------------------
  * @brief Calculates the result of an expression from postfix tokens using runtime context
@@ -1764,8 +1815,17 @@ std::pair<bool, std::string> token::calculate_s(const std::vector<token>& vector
  */
 std::pair<bool, std::string> token::calculate_s(const std::vector<token>& vectorToken, value* pvalueResult, runtime& runtime_ )
 {
+   std::pair<bool, std::string> result_;
    vector_local<value, 8> vectorReturn;
-   auto result_ = calculate_s(vectorToken, &vectorReturn, runtime_);
+   if(runtime_.is_optimize() == true)
+   {
+      result_ = calculate_s(vectorToken, &vectorReturn, runtime_, tag_optimize{});
+   }
+   else
+   {
+      result_ = calculate_s(vectorToken, &vectorReturn, runtime_, tag_default{});
+   }
+
    if( result_.first == false ) { return result_; }
    if( vectorReturn.empty() == false )
    {
@@ -2115,7 +2175,8 @@ bool token::operator_read_keyword_s(const char* piszBegin, const char* piszEnd, 
 
 
 // Maps operator enum to string representation
-std::string_view token::operator_s(uint32_t uOperator) {
+std::string_view token::operator_s(uint32_t uOperator) 
+{
    using enumOperator = token::enumOperator;
    switch(uOperator) 
    {
@@ -2152,50 +2213,163 @@ std::string_view token::operator_s(uint32_t uOperator) {
       case enumOperator::eOperatorNotEqual:          return "!=";
       case enumOperator::eOperatorRightShift:        return ">>";
       case enumOperator::eOperatorRightShiftAssign:  return ">>=";
+      case enumOperator::eOperatorSubtractAssign:    return "-=";
       case enumOperator::eOperatorNone:              return "";
       default:                                       return "";
    }
 }
 
-// Maps string representation to operator enum
-uint32_t token::operator_s(std::string_view stringOperator) 
-{
-    using enumOperator = token::enumOperator;
-    if(stringOperator == "+")    return enumOperator::eOperatorAdd;
-    if(stringOperator == "-")    return enumOperator::eOperatorSubtract;
-    if(stringOperator == "+=")   return enumOperator::eOperatorAddAssign;
-    if(stringOperator == "=")    return enumOperator::eOperatorAssign;
-    if(stringOperator == "&")    return enumOperator::eOperatorBitwiseAnd;
-    if(stringOperator == "&=")   return enumOperator::eOperatorBitwiseAndAssign;
-    if(stringOperator == "~")    return enumOperator::eOperatorBitwiseNot;
-    if(stringOperator == "|")    return enumOperator::eOperatorBitwiseOr;
-    if(stringOperator == "|=")   return enumOperator::eOperatorBitwiseOrAssign;
-    if(stringOperator == "^")    return enumOperator::eOperatorBitwiseXor;
-    if(stringOperator == "^=")   return enumOperator::eOperatorBitwiseXorAssign;
-    if(stringOperator == ",")    return enumOperator::eOperatorComma;
-    if(stringOperator == "--")   return enumOperator::eOperatorDecrement;
-    if(stringOperator == "/")    return enumOperator::eOperatorDivide;
-    if(stringOperator == "/=")   return enumOperator::eOperatorDivideAssign;
-    if(stringOperator == "==")   return enumOperator::eOperatorEqual;
-    if(stringOperator == ">")    return enumOperator::eOperatorGreaterThan;
-    if(stringOperator == ">=")   return enumOperator::eOperatorGreaterThanEqual;
-    if(stringOperator == "++")   return enumOperator::eOperatorIncrement;
-    if(stringOperator == "<<")   return enumOperator::eOperatorLeftShift;
-    if(stringOperator == "<<=")  return enumOperator::eOperatorLeftShiftAssign;
-    if(stringOperator == "<")    return enumOperator::eOperatorLessThan;
-    if(stringOperator == "<=")   return enumOperator::eOperatorLessThanEqual;
-    if(stringOperator == "&&")   return enumOperator::eOperatorLogicalAnd;
-    if(stringOperator == "!")    return enumOperator::eOperatorLogicalNot;
-    if(stringOperator == "||")   return enumOperator::eOperatorLogicalOr;
-    if(stringOperator == "%")    return enumOperator::eOperatorModulus;
-    if(stringOperator == "%=")   return enumOperator::eOperatorModulusAssign;
-    if(stringOperator == "*")    return enumOperator::eOperatorMultiply;
-    if(stringOperator == "*=")   return enumOperator::eOperatorMultiplyAssign;
-    if(stringOperator == "!=")   return enumOperator::eOperatorNotEqual;
-    if(stringOperator == ">>")   return enumOperator::eOperatorRightShift;
-    if(stringOperator == ">>=")  return enumOperator::eOperatorRightShiftAssign;
-    if(stringOperator == "")     return enumOperator::eOperatorNone;
-    return enumOperator::eOperatorNone;
-}
+namespace {
 
+   /// Single source of truth for the operator set.
+   /// Single-character entries populate the direct table; all entries populate the perfect hash.
+   struct operator_definition
+   {
+      std::string_view m_stringOperator;
+      uint8_t          m_uOperator;
+   };
+
+   inline constexpr std::array<operator_definition, 34> arrayOperatorDefinition_s = { {
+      { "+",   token::eOperatorAdd },
+      { "-",   token::eOperatorSubtract },
+      { "+=",  token::eOperatorAddAssign },
+      { "=",   token::eOperatorAssign },
+      { "&",   token::eOperatorBitwiseAnd },
+      { "&=",  token::eOperatorBitwiseAndAssign },
+      { "~",   token::eOperatorBitwiseNot },
+      { "|",   token::eOperatorBitwiseOr },
+      { "|=",  token::eOperatorBitwiseOrAssign },
+      { "^",   token::eOperatorBitwiseXor },
+      { "^=",  token::eOperatorBitwiseXorAssign },
+      { ",",   token::eOperatorComma },
+      { "--",  token::eOperatorDecrement },
+      { "/",   token::eOperatorDivide },
+      { "/=",  token::eOperatorDivideAssign },
+      { "==",  token::eOperatorEqual },
+      { ">",   token::eOperatorGreaterThan },
+      { ">=",  token::eOperatorGreaterThanEqual },
+      { "++",  token::eOperatorIncrement },
+      { "<<",  token::eOperatorLeftShift },
+      { "<<=", token::eOperatorLeftShiftAssign },
+      { "<",   token::eOperatorLessThan },
+      { "<=",  token::eOperatorLessThanEqual },
+      { "&&",  token::eOperatorLogicalAnd },
+      { "!",   token::eOperatorLogicalNot },
+      { "||",  token::eOperatorLogicalOr },
+      { "%",   token::eOperatorModulus },
+      { "%=",  token::eOperatorModulusAssign },
+      { "*",   token::eOperatorMultiply },
+      { "*=",  token::eOperatorMultiplyAssign },
+      { "!=",  token::eOperatorNotEqual },
+      { ">>",  token::eOperatorRightShift },
+      { ">>=", token::eOperatorRightShiftAssign },
+      { "-=",  token::eOperatorSubtractAssign }
+   } };
+
+   /// Perfect-hash parameters. Chosen so all multi-character operators land in distinct
+   /// slots of a 128-entry table (verified at compile time by make_operator_lookup_s).
+   inline constexpr uint32_t uOperatorHashMultiplier1_s = 79u;
+   inline constexpr uint32_t uOperatorHashMultiplier2_s = 76u;
+   inline constexpr uint32_t uOperatorHashMultiplier3_s = 40u;
+   inline constexpr uint32_t uOperatorHashMultiplierLength_s = 106u;
+   inline constexpr size_t   uOperatorHashTableSize_s = 128u;
+   inline constexpr uint32_t uOperatorHashMask_s = uOperatorHashTableSize_s - 1u;
+
+   /// Packed operator key layout: [ length:8 | third:8 | second:8 | first:8 ]
+   constexpr uint32_t operator_key_s(uint8_t uFirst, uint8_t uSecond, uint8_t uThird, size_t uLength)
+   {
+      return (static_cast<uint32_t>(uLength) << 24) |
+         (static_cast<uint32_t>(uThird) << 16) |
+         (static_cast<uint32_t>(uSecond) << 8) |
+         static_cast<uint32_t>(uFirst);
+   }
+
+   constexpr uint32_t operator_hash_s(uint8_t uFirst, uint8_t uSecond, uint8_t uThird, size_t uLength)
+   {
+      const uint32_t uHash =
+         static_cast<uint32_t>(uFirst) * uOperatorHashMultiplier1_s +
+         static_cast<uint32_t>(uSecond) * uOperatorHashMultiplier2_s +
+         static_cast<uint32_t>(uThird) * uOperatorHashMultiplier3_s +
+         static_cast<uint32_t>(uLength) * uOperatorHashMultiplierLength_s;
+      return uHash & uOperatorHashMask_s;
+   }
+
+   /// A single hash-table slot. Empty slots have m_uKey == 0 and m_uOperator == eOperatorNone.
+   struct operator_lookup_entry
+   {
+      uint32_t m_uKey = 0;
+      uint8_t  m_uOperator = token::eOperatorNone;
+   };
+
+   /// Direct table for single-character operators, indexed by ASCII code.
+   consteval std::array<uint8_t, 256> make_single_operator_lookup_s()
+   {
+      std::array<uint8_t, 256> arrayOperator{};
+      for(const auto& definition : arrayOperatorDefinition_s)
+      {
+         if(definition.m_stringOperator.size() == 1)
+         {
+            arrayOperator[static_cast<uint8_t>(definition.m_stringOperator[0])] = definition.m_uOperator;
+         }
+      }
+      return arrayOperator;
+   }
+
+   /// Perfect-hash table for multi-character operators. Compile error on collision.
+   consteval std::array<operator_lookup_entry, uOperatorHashTableSize_s> make_operator_lookup_s()
+   {
+      std::array<operator_lookup_entry, uOperatorHashTableSize_s> arrayLookup{};
+      for(const auto& definition : arrayOperatorDefinition_s)
+      {
+         const std::string_view stringOperator = definition.m_stringOperator;
+         if(stringOperator.size() < 2) { continue; }   // single-char handled by the direct table
+
+         const uint8_t uFirst = static_cast<uint8_t>(stringOperator[0]);
+         const uint8_t uSecond = static_cast<uint8_t>(stringOperator[1]);
+         const uint8_t uThird = stringOperator.size() > 2 ? static_cast<uint8_t>(stringOperator[2]) : 0;
+
+         auto& lookupEntry = arrayLookup[operator_hash_s(uFirst, uSecond, uThird, stringOperator.size())];
+         if(lookupEntry.m_uKey != 0)
+         {
+            // Two operators hash to the same slot. In a consteval context this is a
+            // compile-time error, which is exactly what we want: a silent runtime
+            // misbehavior would be much harder to diagnose.
+            throw "Operator hash collision in make_operator_lookup_s";
+         }
+         lookupEntry.m_uKey = operator_key_s(uFirst, uSecond, uThird, stringOperator.size());
+         lookupEntry.m_uOperator = definition.m_uOperator;
+      }
+      return arrayLookup;
+   }
+
+   inline constexpr auto arraySingleOperatorLookup_s = make_single_operator_lookup_s();
+   inline constexpr auto arrayOperatorHashLookup_s = make_operator_lookup_s();
+
+} // anonymous namespace
+
+/// Maps operator text to its enum using a direct single-character table and a perfect hash.
+uint32_t token::operator_s(std::string_view stringOperator)
+{
+   const size_t uLength = stringOperator.size();
+
+   // Fast path: single-character operators are a direct table lookup.
+   if(uLength == 1)
+   {
+      return arraySingleOperatorLookup_s[static_cast<uint8_t>(stringOperator[0])];
+   }
+
+   // Only 2- and 3-character operators are in the hash table.
+   if(uLength < 2 || uLength > 3)
+   {
+      return eOperatorNone;
+   }
+
+   const uint8_t uFirst = static_cast<uint8_t>(stringOperator[0]);
+   const uint8_t uSecond = static_cast<uint8_t>(stringOperator[1]);
+   const uint8_t uThird = uLength == 3 ? static_cast<uint8_t>(stringOperator[2]) : 0;
+
+   const uint32_t uKey = operator_key_s(uFirst, uSecond, uThird, uLength);
+   const auto& lookupEntry = arrayOperatorHashLookup_s[operator_hash_s(uFirst, uSecond, uThird, uLength)];
+   return lookupEntry.m_uKey == uKey ? lookupEntry.m_uOperator : eOperatorNone;
+}
 _GD_EXPRESSION_END

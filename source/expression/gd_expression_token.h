@@ -37,6 +37,8 @@
 
 _GD_EXPRESSION_BEGIN
 
+value evaluate_operator_g(const std::string_view& stringOperator, value& valueLeft, value& valueRight, runtime* pruntime);
+
 struct tag_formula {}; ///< tag for formula
 struct tag_formula_keyword {}; ///< tag for formula with keywords
 struct tag_expression {}; ///< tag for expression
@@ -115,8 +117,9 @@ enum enumTokenPart
 /// Note that this is advanced and used to handle special cases in parsing and evaluation, such as when a token can be assigned to (e.g., a variable) or when it is part of an assignment operation.
 enum enumTokenFlags : uint32_t 
 {
-    eTokenFlagNone = 0,
-    eTokenFlagAssign = 0x01000000,                                           // Bit 24 avoiding conflict with token type bits (0-7), value type bits (8-15), function type bits (16-23)
+    eTokenFlagNone      = 0,
+    eTokenFlagAssign    = 0x01000000,                                         // Bit 24 avoiding conflict with token type bits (0-7), value type bits (8-15), function type bits (16-23)
+    eTokenFlagIndexed   = 0x02000000,                                         // Bit 25 avoiding conflict with token type bits (0-7), value type bits (8-15), function type bits (16-23)
 };
 
 /**
@@ -166,7 +169,8 @@ struct token
       eOperatorMultiplyAssign    = 30,  // 30: *=
       eOperatorNotEqual          = 31,  // 31: !=
       eOperatorRightShift        = 32,  // 32: >>
-      eOperatorRightShiftAssign  = 33   // 33: >>=
+      eOperatorRightShiftAssign  = 33,  // 33: >>=
+      eOperatorSubtractAssign    = 34   // 34: -=
    };
 
 // ## construction ------------------------------------------------------------
@@ -181,19 +185,14 @@ struct token
 
    ~token() {}
    // common copy
-   void common_construct(const token& o) {
-       m_uType = o.m_uType;
-       m_stringName = o.m_stringName;
-   }
-   void common_construct(token&& o) noexcept {
-       m_uType = o.m_uType;
-       m_stringName = std::move(o.m_stringName);
-   }
+   void common_construct(const token& o) { m_uType = o.m_uType; m_uIndex = o.m_uIndex; m_stringName = o.m_stringName; }
+   void common_construct(token&& o) noexcept { m_uType = o.m_uType; m_uIndex = o.m_uIndex; m_stringName = std::move(o.m_stringName); }
 
 // ## get/set -----------------------------------------------------------------
-   uint32_t get_token_type() const { return m_uType & 0xFF; }
-   uint32_t get_value_type() const { return ( m_uType >> 8 ) & 0xFF; }
+   uint32_t get_token_type() const { return m_uType & 0xFF; } ///< first byte is token type (0-7)
+   uint32_t get_value_type() const { return (m_uType >> 8) & 0xFF; } ///< second byte is value type (8-15)
    uint32_t get_function_type() const { return ( m_uType & 0xFF00 ); }
+   uint32_t get_token_special() const { return (m_uType >> 24) & 0xFF; } ///< fourth byte is reserved for special flags (24-31)
 
    uint32_t get_arg_count() const { return ( m_uType >> 16 ) & 0xFF; }         ///< actual arg count for varargs functions (0 = use method's in_count)
    void     set_arg_count(uint32_t uCount) { m_uType = (m_uType & 0xFF00FFFF) | ((uCount & 0xFF) << 16); }
@@ -201,6 +200,11 @@ struct token
    bool is_equal() const { return (m_uType & 0xFF) == eOperatorEqual; }
    bool is_assign() const { return (m_uType & eTokenFlagAssign) != 0; }
    void set_assign(bool bSet = true) { if(bSet) m_uType |= eTokenFlagAssign; else m_uType &= ~eTokenFlagAssign; }
+
+   uint32_t get_index() const { assert(is_indexed()); return m_uIndex; }
+   bool is_indexed() const { return (m_uType & eTokenFlagIndexed) != 0; }
+   void set_indexed(bool bSet = true) const { if(bSet) m_uType |= eTokenFlagIndexed; else m_uType &= ~eTokenFlagIndexed; }
+   void set_variable_index(int iIndex) const { assert(iIndex >= 0); set_indexed(); m_uIndex = static_cast<uint32_t>(iIndex); }
 
 
 // ## methods -----------------------------------------------------------------
@@ -217,7 +221,12 @@ struct token
 //@}
 
 // ## attributes --------------------------------------------------------------
-   uint32_t m_uType;
+   mutable uint32_t m_uType; // token type, value type, function type, and special flags are encoded in this single uint32_t
+ #ifndef NDEBUG
+   mutable uint32_t m_uIndex = std::numeric_limits<uint32_t>::max(); // defaults to max value for uint32_t, used for debugging and tracking token positions in expressions
+ #else
+   mutable uint32_t m_uIndex;
+ #endif
    std::string_view m_stringName;
 
 // ## free functions ----------------------------------------------------------
@@ -247,9 +256,13 @@ struct token
 
    // ## Calculate methods
 
-   static std::pair<bool, std::string> calculate_s( const std::vector<token>& vectorToken, value* pvalueResult );
+   static std::pair<bool, std::string> calculate_s(const std::vector<token>& vectorToken, value* pvalueResult);
    static std::pair<bool, std::string> calculate_s(const std::vector<token>& vectorToken, value* pvalueResult, runtime& runtime_);
-   static std::pair<bool, std::string> calculate_s(const std::vector<token>& vectorToken, vector_local<value, 8>* pvectorReturn, runtime& runtime_);
+   //static std::pair<bool, std::string> calculate_s(const std::vector<token>& vectorToken, vector_local<value, 8>* pvectorReturn, runtime& runtime_);
+   static std::pair<bool, std::string> calculate_s(const std::vector<token>& vectorToken, vector_local<value, 8>* pvectorReturn, runtime& runtime_, tag_default);
+   static std::pair<bool, std::string> calculate_s(const std::vector<token>& vectorToken, vector_local<value, 8>* pvectorReturn, runtime& runtime_, tag_optimize);
+   template<bool OPTIMIZE>
+   static std::pair<bool, std::string> calculate_t_s(const std::vector<token>& vectorToken, vector_local<value, 8>* pvectorReturn, runtime& runtime_);
 
 
    /// @brief calculate_s that is simplified for one liner expression that returns single value, make sure that the formula is correct, only compile time checks and twrows
@@ -285,6 +298,9 @@ struct token
 
    static std::string_view operator_s(uint32_t uOperator);
    static uint32_t operator_s(std::string_view stringOperator);
+
+   template<typename STACK>
+   static std::pair<bool, std::string> call_method_s(const method* pmethod_, const token& token_, runtime& runtime_, STACK& stackValue, vector_transport<value>& vectorArguments);
 };
 
 /// @brief parse expression string to tokens
@@ -323,7 +339,6 @@ inline uint32_t token::to_type_s(uint32_t uType, enumTokenPart eTokenPart) {
    return uType << (static_cast<unsigned>(eTokenPart) * 8);
 }
 
-
 /// @brief convert token type string to token type value, this is used for parsing and for debugging
 constexpr uint32_t token::token_type_s(const std::string_view& s_) {
    if(s_ == "NONE") return eTokenTypeNone;
@@ -340,5 +355,32 @@ constexpr uint32_t token::token_type_s(const std::string_view& s_) {
    if(s_ == "END") return eTokenTypeEnd;
    throw std::invalid_argument("Invalid token type string");
 }
+
+
+
+/// @brief Identifies compound assignment operator text.
+/// @param stringOperator Operator spelling to inspect.
+/// @return true for compound assignments except comparison operators ending in equals.
+inline bool is_compound_assign_g(std::string_view stringOperator)
+{
+   if(stringOperator.size() < 2 || stringOperator.back() != '=') return false;
+   switch(stringOperator[0])
+   {
+   case '=':
+   case '!': return false;                                                     // == and !=
+   case '<':
+   case '>': return stringOperator.size() > 2;                                 // <= and >= are comparisons, <<= and >>= are assignments
+   default:  return true;
+   }
+}
+
+/// @brief Identifies simple or compound assignment operator text.
+/// @param stringOperator Operator spelling to inspect.
+/// @return true for simple or compound assignment.
+inline bool is_assign_operator_g(std::string_view stringOperator)
+{
+   return stringOperator == "=" || is_compound_assign_g(stringOperator);
+}
+
 
 _GD_EXPRESSION_END

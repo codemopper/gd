@@ -3,8 +3,37 @@
 /**
 * @file gd_expression_method_01.h
 * 
-* @brief 
-* 
+* @brief Native expression functions available to the expression runtime.
+*
+* @par Expression formula syntax
+* Formulas use native expression syntax and are not script blocks. A formula may
+* contain literals, runtime variables, operators, parentheses, assignments and
+* function calls separated into expressions by semicolons. Function arguments
+* are comma separated. Use single or double quotes for string literals.
+*
+* Default functions are called without a namespace, for example:
+* `max(average(10, 20, 30), 25)`. String functions use the `str` namespace,
+* for example `str::toupper(str::trim(name))`.
+*
+* The runtime must register both method tables before evaluation:
+* @code
+* gd::expression::runtime runtime_( { { "name", std::string(" gd ") } } );
+* runtime_.add( { static_cast<unsigned>(gd::expression::uMethodDefaultSize_g),
+*                 gd::expression::pmethodDefault_g, "" } );
+* runtime_.add( { static_cast<unsigned>(gd::expression::uMethodStringSize_g),
+*                 gd::expression::pmethodString_g, "str" } );
+* gd::expression::value valueResult =
+*    gd::expression::token::calculate_s("str::toupper(str::trim(name))", runtime_);
+* @endcode
+*
+* More formula examples:
+* @code
+* sum(price, tax, fee) + round(average(10, 20, 30))
+* str::has(text, 'error', 'warning')
+* str::replace(str::trim(text), 'old', 'new')
+* str::ip_format(ip, 'hex', 32)
+* value = max(value, 0); value
+* @endcode
 */
 
 #pragma once
@@ -28,62 +57,62 @@
 
 _GD_EXPRESSION_BEGIN 
 
-std::pair<bool, std::string> average_g(const std::vector< value >& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> max_g(const std::vector< value >& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> min_g(const std::vector< value >& vectorArgument, value* pvalueResult);  
+std::pair<bool, std::string> average_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> max_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> min_g(std::span<const value> vectorArgument, value* pvalueResult);
 
 
-std::pair<bool, std::string> all_true_g(const std::vector< value >& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> any_true_g(const std::vector< value >& vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> all_true_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> any_true_g(std::span<const value> vectorArgument, value* pvalueResult);
 
-std::pair<bool, std::string> sum_g(const std::vector< value >& vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> sum_g(std::span<const value> vectorArgument, value* pvalueResult);
 
-std::pair<bool, std::string> median_g(const std::vector< value >& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> stddev_g(const std::vector< value >& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> product_g(const std::vector< value >& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> variance_g(const std::vector< value >& vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> median_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> stddev_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> product_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> variance_g(std::span<const value> vectorArgument, value* pvalueResult);
 
-std::pair<bool, std::string> coalesce_g(const std::vector< value >& vectorArgument, value* pvalueResult);  
-std::pair<bool, std::string> exists_g(const std::vector< value >& vectorArgument, value* pvalueResult);  
+std::pair<bool, std::string> coalesce_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> exists_g(std::span<const value> vectorArgument, value* pvalueResult);
 
-std::pair<bool, std::string> abs_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> round_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> floor_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> ceil_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> if_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> is_null_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> is_not_null_g(const std::vector<value>& vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> abs_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> round_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> floor_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> ceil_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> if_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> is_null_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> is_not_null_g(std::span<const value> vectorArgument, value* pvalueResult);
 
-std::pair<bool, std::string> tolower_g(const std::vector< value >& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> toupper_g(const std::vector< value >& vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> tolower_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> toupper_g(std::span<const value> vectorArgument, value* pvalueResult);
 
-std::pair<bool, std::string> length_g( const std::vector< value >& vectorArgument, value* pvalueResult );
-std::pair<bool, std::string> count_g(const std::vector< value >& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> crypt_g(const std::vector< value >& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> find_g(const std::vector< value >& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> has_g(const std::vector< value >& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> has_tag_g(const std::vector< value >& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> ip_format_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> ip_validate_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> join_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> list_tags_g(const std::vector< value >& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> missing_g(const std::vector< value >& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> starts_with_g(const std::vector< value >& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> ends_with_g(const std::vector< value >& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> trim_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> ltrim_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> rtrim_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> substring_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> replace_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> reverse_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> repeat_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> is_numeric_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> is_alpha_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> is_empty_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> char_at_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> left_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> right_g(const std::vector<value>& vectorArgument, value* pvalueResult);
-std::pair<bool, std::string> mid_g(const std::vector<value>& vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> length_g( std::span<const value> vectorArgument, value* pvalueResult );
+std::pair<bool, std::string> count_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> crypt_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> find_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> has_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> has_tag_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> ip_format_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> ip_validate_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> join_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> list_tags_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> missing_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> starts_with_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> ends_with_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> trim_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> ltrim_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> rtrim_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> substring_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> replace_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> reverse_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> repeat_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> is_numeric_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> is_alpha_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> is_empty_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> char_at_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> left_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> right_g(std::span<const value> vectorArgument, value* pvalueResult);
+std::pair<bool, std::string> mid_g(std::span<const value> vectorArgument, value* pvalueResult);
 
 
 //============================================================================

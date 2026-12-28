@@ -13,12 +13,14 @@
 #include <cassert>
 #include <functional>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
 
+#include "../gd_vector_transport.h"
 #include "gd_expression.h"
 #include "gd_expression_value.h"
 
@@ -55,17 +57,20 @@ struct method
       eFlagVarArgs = 0x04, ///< variable number of arguments
    };
 
-   using method_0 = std::pair<bool, std::string>(*)(const std::vector<value>&);
+   using arguments = std::span<const value>;
+   using return_values = gd::vector_transport<value>;
+
+   using method_0 = std::pair<bool, std::string>(*)(arguments);
    /// @brief Function pointer type for a method that processes input values and produces none or single output value. 
-   using method_1 = std::pair<bool, std::string>(*)(const std::vector<value>&, value*);
+   using method_1 = std::pair<bool, std::string>(*)(arguments, value*);
    /// @brief Function pointer type for a method that processes input values and produces multiple output values.
-   using method_2 = std::pair<bool, std::string>(*)(const std::vector<value>&, std::vector<value>* );
+   using method_2 = std::pair<bool, std::string>(*)(arguments, return_values* );
    /// @brief Function pointer type for a method that processes input values with runtime context but no return values
-   using method_runtime_0 = std::pair<bool, std::string>(*)( runtime*, const std::vector<value>& );
+   using method_runtime_0 = std::pair<bool, std::string>(*)( runtime*, arguments );
    /// @brief Function pointer type for a method that processes input values with runtime context and produces multiple output values.
-   using method_runtime_1 = std::pair<bool, std::string>(*)( runtime*, const std::vector<value>&, value* );
+   using method_runtime_1 = std::pair<bool, std::string>(*)( runtime*, arguments, value* );
    /// @brief Function pointer type for a method that processes input values with runtime context and produces multiple output values.
-   using method_runtime_2 = std::pair<bool, std::string>(*)( runtime*, const std::vector<value>&, std::vector<value>* );
+   using method_runtime_2 = std::pair<bool, std::string>(*)( runtime*, arguments, return_values* );
 
    bool operator<(const std::string_view& stringName) const { return std::string_view(m_piName) < stringName; }
    bool operator==(const std::string_view& stringName) const { return std::string_view(m_piName) == stringName; }
@@ -99,14 +104,16 @@ struct runtime
 {
    enum enumFlags : unsigned
    {
-      eFlagUnknown = 0x00, ///< no flags
-      eFlagDebug   = 0x01, ///< debug mode enabled
+      eFlagUnknown   = 0x00, ///< no flags
+      eFlagDebug     = 0x01, ///< debug mode enabled
+      eFlagOptimize  = 0x02, ///< optimize mode enabled
    };
 
    enum enumGlobalState : unsigned
    {
       eGlobalStateUnknown = 0x00, ///< unknown state
       eGlobalStateActive  = 0x01, ///< global object is active
+
    };
 
    /**
@@ -162,11 +169,16 @@ struct runtime
 
    ~runtime() {}
    // common copy
-   void common_construct(const runtime& o) { m_vectorVariable = o.m_vectorVariable; m_functionFind = o.m_functionFind; m_stringError = o.m_stringError; }
-   void common_construct(runtime&& o) noexcept { m_vectorVariable = std::move( o.m_vectorVariable ); m_functionFind = std::move( o.m_functionFind ); m_stringError = std::move( o.m_stringError ); }
+   void common_construct(const runtime& o) { m_vectorVariable = o.m_vectorVariable; m_functionFind = o.m_functionFind; m_stringError = o.m_stringError; m_uFlags = o.m_uFlags; }
+   void common_construct(runtime&& o) noexcept { m_vectorVariable = std::move( o.m_vectorVariable ); m_functionFind = std::move( o.m_functionFind ); m_stringError = std::move( o.m_stringError ); m_uFlags = std::move( o.m_uFlags ); }
 
    void set_debug(bool bDebug = true) { if( bDebug ) m_uFlags |= eFlagDebug; else m_uFlags &= ~eFlagDebug; } ///< set debug mode
    bool is_debug() const { return ( m_uFlags & eFlagDebug ) != 0; } ///< check if debug mode is enabled
+
+   void set_optimize(bool bOptimize = true) { if( bOptimize ) m_uFlags |= eFlagOptimize; else m_uFlags &= ~eFlagOptimize; } ///< set optimize mode
+   bool is_optimize() const { return ( m_uFlags & eFlagOptimize ) != 0; } ///< check if optimize mode is enabled
+
+   std::vector<std::tuple<unsigned, const method*, std::string>> get_methods() const { return m_vectorMethod; } ///< get all methods
 
 // ## methods -----------------------------------------------------------------
    /**
@@ -196,6 +208,18 @@ struct runtime
 
    const method* find_method(const std::string_view& stringName) const;
    const method* find_method(const std::string_view& stringName, tag_namespace) const;
+
+   /// find method and report where it was found as a location (group << 16 | position in group), used to cache the lookup in tokens
+   const method* find_method(const std::string_view& stringName, uint32_t* puLocation) const;
+   const method* find_method(const std::string_view& stringName, tag_namespace, uint32_t* puLocation) const;
+
+   /// get method from a location returned by find_method, only valid while the method groups are unchanged (groups are only appended)
+   const method* get_method(uint32_t uLocation) const
+   {                                                                                               assert((uLocation >> 16) < m_vectorMethod.size());
+      const auto& tupleMethod_ = m_vectorMethod[uLocation >> 16];                                  assert((uLocation & 0xFFFF) < std::get<0>(tupleMethod_));
+      return std::get<1>(tupleMethod_) + (uLocation & 0xFFFF);
+   }
+
 
    // ## variables logic
 
@@ -227,6 +251,13 @@ struct runtime
 
    template<typename TYPE>
    TYPE* get_global_as(const std::string_view& stringName) const;
+
+   void clear_global() { m_vectorGlobal.clear(); }
+
+   std::size_t size_global() const { return m_vectorGlobal.size(); } ///< get number of global objects
+
+   /// Validates the internal state of the runtime
+   std::pair<bool, std::string> validate() const;
 
 /** \name DEBUG
 *///@{
